@@ -1,0 +1,33 @@
+{
+  projectRootFile = "flake.nix";
+  programs = {
+    #[ Nix ]
+    nixfmt.enable = true;
+    statix.enable = true;
+    deadnix.enable = true;
+    #[ Shell ]
+    shfmt.enable = true;
+    shellcheck.enable = true;
+
+    #[ Main ]
+    rustfmt.enable = true; # Rust
+    taplo.enable = true; # Toml
+
+    #[ Sub ]
+    # prettier.enable = true;
+    # biome.enable = true;
+  };
+  settings = {
+    global.excludes = [ ]; # https://github.com/numtide/treefmt-nix/issues/171
+
+    shfmt = {
+      includes = [ "*.sh" ];
+    };
+
+    biome = {
+      includes = [
+        "*.json"
+      ];
+    };
+  };
+}
