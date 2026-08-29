@@ -1,0 +1,9 @@
+[patch."https://github.com/kakusika/ayame"]
+ayame = { path = "../../cettila-projects/ayame/crates/qml6" }
+ayame-colors = { path = "../../cettila-projects/ayame/crates/colors" }
+ayame-config = { path = "../../cettila-projects/ayame/crates/config" }
+
+[patch."https://github.com/kakusika/origami-frameworks"]
+origami = { path = "../../cettila-projects/origami-frameworks/origami" }
+origami-config = { path = "../../cettila-projects/origami-frameworks/origami-kit/config" }
+origami-vulkan-bridge = { path = "../../cettila-projects/origami-frameworks/origami-kit/vulkan-bridge" }

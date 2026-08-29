@@ -1,0 +1,20 @@
+[package]
+name = "nidi-viewport"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+nidi-core = { path = "../nidi-core" }
+origami-vulkan-bridge = { git = "https://github.com/kakusika/origami-frameworks" }
+
+anyhow = "1"
+ash = "0.38"
+glam = "0.33"
+image = "0.25"
+naga = { version = "29.0", features = ["wgsl-in", "spv-out"] }
+wgpu = "29.0.4"
+wgpu-hal = "29.0.4"
+wgpu-types = "29.0.4"
+
+[build-dependencies]
+cxx-qt-build = "0.9"

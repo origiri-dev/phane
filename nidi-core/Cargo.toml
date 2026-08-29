@@ -1,0 +1,15 @@
+[package]
+name = "nidi-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bitflags = "2"
+glam = "0.33"
+
+[dev-dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+image = "0.25.10"
+pollster = "1.0.1"
+wgpu = "30.0.1"
+winit = "0.30.13"

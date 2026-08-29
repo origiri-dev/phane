@@ -47,34 +47,30 @@ mkShell rec {
     ##[ Graphics ]
     libGL
     mesa
-    ##[ X11 (XWayland fallback for winit/wgpu debugging) ]
-    xorg.libX11
-    xorg.libXcursor
-    xorg.libXi
-    xorg.libXrandr
+    ##[ Qt ]
+    qt6.qtsvg
   ];
 
   PKG_CONFIG_PATH = "${pkgs.openssl.dev}/lib/pkgconfig";
-  LD_LIBRARY_PATH = lib.makeLibraryPath [
-    qt6.qtbase
-    qt6.qtdeclarative
-    qt6.qtwayland
-    qt6.qtwebengine
-    qt6.qtmultimedia
+  LD_LIBRARY_PATH =
+    lib.makeLibraryPath [
+      qt6.qtbase
+      qt6.qtdeclarative
+      qt6.qtwayland
+      qt6.qtwebengine
+      qt6.qtmultimedia
+      qt6.qtsvg
 
-    pkgs.wayland
-    pkgs.libxkbcommon
-    pkgs.pipewire
-    pkgs.mesa
-    pkgs.libGL
-    pkgs.vulkan-loader
-    pkgs.xorg.libX11
-    pkgs.xorg.libXcursor
-    pkgs.xorg.libXi
-    pkgs.xorg.libXrandr
+      pkgs.wayland
+      pkgs.libxkbcommon
+      pkgs.pipewire
+      pkgs.mesa
+      pkgs.libGL
+      pkgs.vulkan-loader
 
-    pkgs.stdenv.cc.cc.lib
-  ] + ":/run/opengl-driver/lib";
+      pkgs.stdenv.cc.cc.lib
+    ]
+    + ":/run/opengl-driver/lib";
 
   RUSTFLAGS = "-C link-arg=-fuse-ld=lld";
   VK_LAYER_PATH = "${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d";
@@ -92,7 +88,7 @@ mkShell rec {
     qt6.qtwayland
     ##[ KDE ]
     kdePackages.qqc2-breeze-style
-    kdePackages.kirigami
+    kdePackages.kirigami.unwrapped
     kdePackages.kguiaddons
   ];
   QML2_IMPORT_PATH = QML_IMPORT_PATH;
