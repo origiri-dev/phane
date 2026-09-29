@@ -603,8 +603,7 @@ pub struct MeshRenderer {
     /// `DeferredGrowBuffer`'s doc for why this exists instead of an
     /// immediate wait-then-destroy.
     retiring_buffers: Vec<(u64, GpuBuffer)>,
-    queue: vk::Queue,
-    queue_family_index: u32,
+    ctx: VulkanContext,
 }
 
 impl MeshRenderer {
@@ -824,8 +823,7 @@ impl MeshRenderer {
             pending_index_rebuild: HashSet::new(),
             frame_counter: 0,
             retiring_buffers: Vec::new(),
-            queue: ctx.queue,
-            queue_family_index: ctx.queue_family_index,
+            ctx: ctx.clone(),
         })
     }
 
@@ -2260,12 +2258,7 @@ impl MeshRenderer {
 
         let mut pass = unsafe {
             origami_viewport::vulkan::OffscreenPass::new(
-                origami_viewport::vulkan::VulkanContext {
-                    ash_device: self.ash_device.clone(),
-                    memory_properties: self.memory_properties,
-                    queue: self.queue,
-                    queue_family_index: self.queue_family_index,
-                },
+                self.ctx.clone(),
                 [0.08, 0.08, 0.11, 1.0],
             )?
         };
