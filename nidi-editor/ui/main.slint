@@ -34,12 +34,20 @@ export component MainWindow inherits Window {
     in-out property <float> node-rotation: 0.0;
     in-out property <float> node-scale: 1.0;
 
+    // Physics
+    in-out property <float> damping: 0.96;
+    in-out property <float> anchor-strength: 220.0;
+    in-out property <int> solver-iterations: 4;
+
     // Callbacks
     callback toggle-edit-mode();
     callback toggle-add-vertex-mode();
     callback add-node();
+    callback delete-node();
     callback select-node(int);
     callback transform-changed(float, float, float, float);
+    callback physics-changed(float, float, int);
+    callback pluck-node();
 
     // Viewport interaction callbacks
     // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move
@@ -184,6 +192,7 @@ export component MainWindow inherits Window {
                         node-labels: root.node-labels;
                         selected-index: root.selected-node-index;
                         add-node => { root.add-node(); }
+                        delete-node => { root.delete-node(); }
                         select-node(idx) => { root.select-node(idx); }
                     }
 
@@ -196,8 +205,17 @@ export component MainWindow inherits Window {
                         node-y: root.node-y;
                         node-rotation: root.node-rotation;
                         node-scale: root.node-scale;
+                        damping: root.damping;
+                        anchor-strength: root.anchor-strength;
+                        solver-iterations: root.solver-iterations;
                         transform-changed(x, y, rot, s) => {
                             root.transform-changed(x, y, rot, s);
+                        }
+                        physics-changed(d, a, iter) => {
+                            root.physics-changed(d, a, iter);
+                        }
+                        pluck-node => {
+                            root.pluck-node();
                         }
                     }
                 }

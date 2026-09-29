@@ -1463,6 +1463,61 @@ impl MeshRenderer {
         );
     }
 
+    /// Returns the selected node's physics parameters `(damping, anchor_strength, solver_iterations)`.
+    pub fn selected_node_physics(&self) -> Option<(f32, f32, u32)> {
+        let id = self.selected_node?;
+        let node = self.scene.node(id)?;
+        if let Some(Geometry::PbdMesh(ref mesh)) = node.geometry {
+            Some((mesh.damping, mesh.anchor_strength, mesh.solver_iterations as u32))
+        } else {
+            None
+        }
+    }
+
+    /// Sets the selected node's physics parameters.
+    pub fn set_selected_node_physics(&mut self, damping: f32, anchor_strength: f32, iterations: u32) {
+        let Some(id) = self.selected_node else { return };
+        let Some(node) = self.scene.node_mut(id) else { return };
+        if let Some(Geometry::PbdMesh(ref mut mesh)) = node.geometry {
+            mesh.damping = damping.clamp(0.0, 1.0);
+            mesh.anchor_strength = anchor_strength.max(0.0);
+            mesh.solver_iterations = (iterations as usize).clamp(1, 32);
+        }
+    }
+
+    /// Plucks the selected node's mesh particles to trigger physics wobble.
+    pub fn pluck_selected_node(&mut self) {
+        let Some(id) = self.selected_node else { return };
+        let Some(node) = self.scene.node_mut(id) else { return };
+        if let Some(Geometry::PbdMesh(ref mut mesh)) = node.geometry {
+            mesh.pluck(Vec3::ZERO, PLUCK_RADIUS, PLUCK_OFFSET);
+        }
+    }
+
+    /// Removes the selected node and selects an adjacent node if available.
+    /// Returns true if a node was removed.
+    pub fn remove_selected_node(&mut self) -> bool {
+        let Some(id) = self.selected_node else { return false };
+        let Some(pos) = self.mesh_nodes.iter().position(|&n| n == id) else { return false };
+
+        self.mesh_nodes.remove(pos);
+        if let Some((old_buffer, _)) = self.index_buffers.remove(&id) {
+            self.retiring_buffers.push((self.frame_counter, old_buffer));
+        }
+        self.scene.remove_node(id);
+
+        self.selected_vertices.retain(|&(node_id, _)| node_id != id);
+
+        if self.mesh_nodes.is_empty() {
+            self.selected_node = None;
+        } else {
+            let next_idx = pos.min(self.mesh_nodes.len() - 1);
+            self.selected_node = Some(self.mesh_nodes[next_idx]);
+        }
+
+        true
+    }
+
     fn ensure_pipeline(
         &mut self,
         render_pass: vk::RenderPass,

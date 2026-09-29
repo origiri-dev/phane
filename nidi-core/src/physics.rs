@@ -309,6 +309,13 @@ impl PbdMesh {
             .collect()
     }
 
+    /// Displaces particles within `radius` of `center` by `offset` to trigger physics dynamics.
+    pub fn pluck(&mut self, center: Vec3, radius: f32, offset: Vec3) {
+        for i in self.particles_near(center, radius) {
+            self.particles[i].pos += offset;
+        }
+    }
+
     /// Returns the single closest particle to `point` within `radius`, or
     /// `None` if none are that close. Unlike `particles_near`, which
     /// returns every particle in range (deliberately, for "grab a clump"

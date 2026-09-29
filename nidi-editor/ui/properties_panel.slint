@@ -1,14 +1,21 @@
 import { Tokens } from "@origami/tokens.slint";
 import { NumberInput } from "@origami/number_input.slint";
+import { ActionButton } from "@origami/action_button.slint";
+import { Divider } from "@origami/components.slint";
 
 export component PropertiesPanel inherits Rectangle {
     in-out property <float> node-x: 0.0;
     in-out property <float> node-y: 0.0;
     in-out property <float> node-rotation: 0.0;
     in-out property <float> node-scale: 1.0;
+    in-out property <float> damping: 0.96;
+    in-out property <float> anchor-strength: 220.0;
+    in-out property <int> solver-iterations: 4;
     in property <bool> has-selection: false;
 
     callback transform-changed(float, float, float, float);
+    callback physics-changed(float, float, int);
+    callback pluck-node();
 
     background: Tokens.surface;
     border-width: Tokens.border-width;
@@ -130,6 +137,92 @@ export component PropertiesPanel inherits Rectangle {
                         root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
                     }
                 }
+            }
+
+            Divider {}
+
+            Text {
+                text: "Physics (PBD)";
+                font-size: Tokens.font-size-large;
+                font-weight: 700;
+                color: Tokens.text-primary;
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+                alignment: space-between;
+
+                Text {
+                    text: "Damping";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-size-normal;
+                    vertical-alignment: center;
+                }
+
+                NumberInput {
+                    minimum: 0.5;
+                    maximum: 1.0;
+                    step: 0.01;
+                    decimals: 3;
+                    value: root.damping;
+                    value-changed(v) => {
+                        root.damping = v;
+                        root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+                alignment: space-between;
+
+                Text {
+                    text: "Anchor";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-size-normal;
+                    vertical-alignment: center;
+                }
+
+                NumberInput {
+                    minimum: 0;
+                    maximum: 2000;
+                    step: 10;
+                    decimals: 1;
+                    value: root.anchor-strength;
+                    value-changed(v) => {
+                        root.anchor-strength = v;
+                        root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+                alignment: space-between;
+
+                Text {
+                    text: "Iterations";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-size-normal;
+                    vertical-alignment: center;
+                }
+
+                NumberInput {
+                    minimum: 1;
+                    maximum: 16;
+                    step: 1;
+                    decimals: 0;
+                    value: root.solver-iterations;
+                    value-changed(v) => {
+                        root.solver-iterations = Math.round(v);
+                        root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                    }
+                }
+            }
+
+            ActionButton {
+                text: "⚡ Pluck Mesh";
+                clicked => { root.pluck-node(); }
             }
         }
 

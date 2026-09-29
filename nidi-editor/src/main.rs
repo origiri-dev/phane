@@ -30,6 +30,12 @@ fn sync_ui_state(app: &MainWindow, renderer: &MeshRenderer) {
         app.set_node_y(y);
         app.set_node_rotation(rot);
         app.set_node_scale(s);
+
+        if let Some((damping, anchor, iterations)) = renderer.selected_node_physics() {
+            app.set_damping(damping);
+            app.set_anchor_strength(anchor);
+            app.set_solver_iterations(iterations as i32);
+        }
     } else {
         app.set_selected_node_index(-1);
     }
@@ -150,6 +156,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let gpu_for_delete_node = gpu.clone();
+    let weak = app.as_weak();
+    app.on_delete_node(move || {
+        let mut guard = gpu_for_delete_node.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            if g.renderer.remove_selected_node() {
+                if let Some(app) = weak.upgrade() {
+                    sync_ui_state(&app, &g.renderer);
+                }
+            }
+        }
+    });
+
     let gpu_for_select_node = gpu.clone();
     let weak = app.as_weak();
     app.on_select_node(move |idx| {
@@ -169,6 +188,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut guard = gpu_for_transform.borrow_mut();
         if let Some(g) = guard.as_mut() {
             g.renderer.set_node_transform(x, y, rot, s);
+        }
+    });
+
+    let gpu_for_physics = gpu.clone();
+    app.on_physics_changed(move |damping, anchor, iterations| {
+        let mut guard = gpu_for_physics.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            g.renderer.set_selected_node_physics(damping, anchor, iterations as u32);
+        }
+    });
+
+    let gpu_for_pluck = gpu.clone();
+    app.on_pluck_node(move || {
+        let mut guard = gpu_for_pluck.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            g.renderer.pluck_selected_node();
         }
     });
 
@@ -208,7 +243,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let action = match key.as_str() {
             "g" | "G" => Some(0), // Grab
-            "x" | "X" => Some(1), // Delete
+            "x" | "X" => {
+                if !g.renderer.edit_mode() {
+                    g.renderer.remove_selected_node();
+                    if let Some(app) = weak.upgrade() {
+                        sync_ui_state(&app, &g.renderer);
+                    }
+                    return;
+                }
+                Some(1) // Delete vertex in edit mode
+            }
+            "\u{7f}" | "\u{8}" => {
+                // Delete or Backspace key
+                if !g.renderer.edit_mode() {
+                    g.renderer.remove_selected_node();
+                    if let Some(app) = weak.upgrade() {
+                        sync_ui_state(&app, &g.renderer);
+                    }
+                    return;
+                }
+                Some(1)
+            }
             "\u{1b}" => Some(2),  // Escape
             "\n" | "\r" => Some(3), // Return / Enter
             _ => None,

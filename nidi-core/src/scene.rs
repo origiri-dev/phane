@@ -150,6 +150,43 @@ impl Scene {
         id
     }
 
+    /// Removes a node from the scene, reparenting its children to its parent (or roots).
+    /// Returns the removed `Node`, or `None` if it was not found.
+    pub fn remove_node(&mut self, id: NodeId) -> Option<Node> {
+        let node = self.nodes.remove(&id)?;
+        self.dirty_transforms.remove(&id);
+
+        match node.parent {
+            Some(parent_id) => {
+                if let Some(parent) = self.nodes.get_mut(&parent_id) {
+                    parent.children.retain(|&c| c != id);
+                }
+            }
+            None => {
+                self.roots.retain(|&r| r != id);
+            }
+        }
+
+        for &child_id in &node.children {
+            if let Some(child) = self.nodes.get_mut(&child_id) {
+                child.parent = node.parent;
+            }
+            match node.parent {
+                Some(parent_id) => {
+                    if let Some(parent) = self.nodes.get_mut(&parent_id) {
+                        parent.children.push(child_id);
+                    }
+                }
+                None => {
+                    self.roots.push(child_id);
+                }
+            }
+            self.mark_transform_dirty(child_id);
+        }
+
+        Some(node)
+    }
+
     pub fn node(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(&id)
     }
@@ -367,5 +404,21 @@ mod tests {
         // be rejected rather than creating a cycle.
         scene.set_parent(a, Some(b));
         assert_eq!(scene.node(a).unwrap().parent, None);
+    }
+
+    #[test]
+    fn remove_node_reparents_children() {
+        let mut scene = Scene::new();
+        let root = scene.create_node("root");
+        let child = scene.create_node("child");
+        let grand = scene.create_node("grand");
+        scene.set_parent(child, Some(root));
+        scene.set_parent(grand, Some(child));
+
+        let removed = scene.remove_node(child);
+        assert!(removed.is_some());
+        assert!(scene.node(child).is_none());
+        assert_eq!(scene.node(grand).unwrap().parent, Some(root));
+        assert!(scene.node(root).unwrap().children.contains(&grand));
     }
 }
