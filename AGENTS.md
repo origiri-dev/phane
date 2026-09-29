@@ -4,11 +4,9 @@
 
 Read `docs/2026-08-29-review.md` first (tech stack decisions: wgpu direct,
 QML+QPainter editor via `cxx-qt`, scene management design, Qt licensing).
-Workspace crates: `nidi-core` (scene graph + physics, no Qt dependency),
-`nidi-viewport` (Vulkan-in-QtQuick embedding + rendering, `cxx-qt`/`ash`),
-`nidi-editor` (the QML app shell, built on the user's own `origami-frameworks`/
-`ayame` Qt component libraries -- see `~/projects/develop/cettila-projects/`
-for those repos and the sibling `cettila` project that also depends on them).
+Workspace crates: `crates/core` (`nidi-core`: scene graph + physics),
+`crates/viewport` (`nidi-viewport`: Vulkan mesh renderer, ash),
+`apps/editor` (`nidi-editor`: Slint desktop app shell built on Origami).
 
 ## Language
 

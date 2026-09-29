@@ -1,3 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["nidi-core", "nidi-editor", "nidi-viewport"]
+members = [
+    "apps/*",
+    "crates/*",
+]

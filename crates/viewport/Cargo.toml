@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-nidi-core = { path = "../nidi-core" }
-origami-viewport = { path = "../../origami-frameworks/origami-kit/viewport" }
+nidi-core = { path = "../core" }
+origami-viewport = { path = "../../../origami-frameworks/origami-kit/viewport" }
 
 anyhow = "1"
 ash = "0.38"

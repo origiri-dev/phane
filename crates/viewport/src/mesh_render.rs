@@ -26,7 +26,7 @@ pub use origami_viewport::vulkan::VulkanContext;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-const TEXTURE_BYTES: &[u8] = include_bytes!("../../assets/openmoji_1F600_test.png");
+const TEXTURE_BYTES: &[u8] = include_bytes!("../../../assets/openmoji_1F600_test.png");
 
 const GRID_COLS: usize = 24;
 const GRID_ROWS: usize = 24;

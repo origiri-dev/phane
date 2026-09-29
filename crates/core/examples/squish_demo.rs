@@ -110,7 +110,7 @@ impl State {
         };
         surface.configure(&device, &config);
 
-        let image_bytes = include_bytes!("../../assets/openmoji_1F600_test.png");
+        let image_bytes = include_bytes!("../../../assets/openmoji_1F600_test.png");
         let image = image::load_from_memory(image_bytes)
             .expect("failed to decode demo texture")
             .to_rgba8();

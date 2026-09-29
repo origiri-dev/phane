@@ -8,9 +8,9 @@ name = "nidi-editor"
 path = "src/main.rs"
 
 [dependencies]
-nidi-viewport = { path = "../nidi-viewport" }
-origami-slint = { path = "../../origami-frameworks/origami-slint" }
-origami-viewport = { path = "../../origami-frameworks/origami-kit/viewport" }
+nidi-viewport = { path = "../../crates/viewport" }
+origami-slint = { path = "../../../origami-frameworks/origami-slint" }
+origami-viewport = { path = "../../../origami-frameworks/origami-kit/viewport" }
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 
 slint = { version = "1.18", default-features = false, features = [
@@ -25,5 +25,5 @@ slint = { version = "1.18", default-features = false, features = [
 ] }
 
 [build-dependencies]
-origami-slint-build = { path = "../../origami-frameworks/origami-slint-build" }
+origami-slint-build = { path = "../../../origami-frameworks/origami-slint-build" }
 slint-build = "1.18"
