@@ -3019,8 +3019,8 @@ name = "nidi-editor"
 version = "0.1.0"
 dependencies = [
  "nidi-viewport",
- "origami-slint",
- "origami-slint-build",
+ "origami",
+ "origami-build",
  "origami-viewport",
  "slint",
  "slint-build",
@@ -3535,25 +3535,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "origami-panes"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "origami-slint"
+name = "origami"
 version = "0.1.0"
 dependencies = [
  "origami-panes",
 ]
 
 [[package]]
-name = "origami-slint-build"
+name = "origami-build"
 version = "0.1.0"
 dependencies = [
  "slint-build",
+]
+
+[[package]]
+name = "origami-panes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

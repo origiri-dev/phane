@@ -1,4 +1,4 @@
 [patch."https://github.com/kakusika/origami-frameworks.git"]
-origami-slint = { path = "../origami-frameworks/origami-slint" }
-origami-slint-build = { path = "../origami-frameworks/origami-slint-build" }
+origami = { path = "../origami-frameworks/origami" }
+origami-build = { path = "../origami-frameworks/origami-build" }
 origami-viewport = { path = "../origami-frameworks/origami-kit/viewport" }

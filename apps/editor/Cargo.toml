@@ -9,21 +9,21 @@ path = "src/main.rs"
 
 [dependencies]
 nidi-viewport = { path = "../../crates/viewport" }
-origami-slint = { path = "../../../origami-frameworks/origami-slint" }
+origami = { path = "../../../origami-frameworks/origami" }
 origami-viewport = { path = "../../../origami-frameworks/origami-kit/viewport" }
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 
 slint = { version = "1.18", default-features = false, features = [
-    "backend-winit",
-    "renderer-skia",
-    "renderer-software",
-    "accessibility",
-    "compat-1-2",
-    "image-default-formats",
-    "unstable-winit-030",
-    "unstable-wgpu-30",
+  "backend-winit",
+  "renderer-skia",
+  "renderer-software",
+  "accessibility",
+  "compat-1-2",
+  "image-default-formats",
+  "unstable-winit-030",
+  "unstable-wgpu-30",
 ] }
 
 [build-dependencies]
-origami-slint-build = { path = "../../../origami-frameworks/origami-slint-build" }
+origami-build = { path = "../../../origami-frameworks/origami-build" }
 slint-build = "1.18"
