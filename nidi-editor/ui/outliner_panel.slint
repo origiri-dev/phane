@@ -1,0 +1,73 @@
+import { Tokens } from "@origami/tokens.slint";
+import { ActionButton } from "@origami/action_button.slint";
+
+export component OutlinerPanel inherits Rectangle {
+    in property <[string]> node-labels: [];
+    in property <int> selected-index: -1;
+    callback add-node();
+    callback select-node(int);
+
+    background: Tokens.surface;
+    border-width: Tokens.border-width;
+    border-color: Tokens.border-on-surface;
+    border-radius: Tokens.corner-radius;
+
+    VerticalLayout {
+        padding: Tokens.spacing-medium;
+        spacing: Tokens.spacing-medium;
+
+        // Header
+        HorizontalLayout {
+            alignment: space-between;
+
+            Text {
+                text: "Outliner";
+                font-size: Tokens.font-size-large;
+                font-weight: 700;
+                color: Tokens.text-primary;
+                vertical-alignment: center;
+            }
+
+            ActionButton {
+                text: "+ Add";
+                clicked => { root.add-node(); }
+            }
+        }
+
+        // Node list
+        VerticalLayout {
+            spacing: 2px;
+
+            for label[i] in root.node-labels: Rectangle {
+                height: 32px;
+                border-radius: Tokens.corner-radius;
+                background: i == root.selected-index ? Tokens.selected-on-surface :
+                            item-touch.has-hover ? Tokens.hover-on-surface : transparent;
+                border-width: i == root.selected-index ? Tokens.border-width : 0px;
+                border-color: Tokens.accent;
+
+                animate background { duration: Tokens.anim-very-short * 1ms; }
+
+                HorizontalLayout {
+                    padding-left: Tokens.spacing-medium;
+                    padding-right: Tokens.spacing-medium;
+
+                    Text {
+                        text: label;
+                        color: i == root.selected-index ? Tokens.accent : Tokens.text-primary;
+                        font-size: Tokens.font-size-normal;
+                        font-weight: i == root.selected-index ? 600 : 400;
+                        vertical-alignment: center;
+                    }
+                }
+
+                item-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select-node(i); }
+                }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+    }
+}

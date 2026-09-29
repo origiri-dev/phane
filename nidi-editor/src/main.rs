@@ -1,109 +1,227 @@
-use ash::vk::Handle;
-use cxx_qt_lib::QGuiApplication;
-use std::ffi::CString;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-// Neither crate is otherwise referenced from safe Rust here (only through
-// cxx_qt::init_crate!, an FFI-only reference), so without this rustc treats
-// them as unused and drops their rlibs before linking -- silently breaking
-// QML type registration. See cettila's apps/desktop-qml/src/lib.rs.
-extern crate ayame;
-extern crate origami;
+use nidi_viewport::{MeshRenderer, VulkanContext};
+use origami_viewport::ViewportBridge;
+use slint::{ComponentHandle, ModelRc, VecModel};
 
-unsafe extern "C" {
-    // cpp/app_bootstrap.h で宣言されている、C++側でQQmlApplicationEngineを
-    // 生成・load・ルートウィンドウ取得までを行う薄いブリッジ。
-    // (cxx_qt_libのQQmlApplicationEngineにはrootObjects()相当のメソッドが
-    // ないため、この経路はC++に閉じ込める必要がある)
-    fn createEngine() -> u64;
-    fn loadQml(engine_ptr: u64, qml_url_utf8: *const std::os::raw::c_char) -> bool;
-    fn rootWindowOf(engine_ptr: u64) -> u64;
-    fn destroyEngine(engine_ptr: u64);
+slint::include_modules!();
+
+struct ViewportGpu {
+    renderer: MeshRenderer,
+    bridge: ViewportBridge,
 }
 
-fn main() {
-    cxx_qt::init_crate!(ayame);
-    cxx_qt::init_crate!(origami);
+fn sync_ui_state(app: &MainWindow, renderer: &MeshRenderer) {
+    app.set_edit_mode(renderer.edit_mode());
+    app.set_add_vertex_mode(renderer.add_vertex_mode());
 
-    // -----------------------------------------------------------------
-    // ステップ1: QGuiApplication構築より「前」に、Qt QuickのRHIバックエンドを
-    // Vulkanに固定し、Vulkanオブジェクト一式をRust(wgpu-hal)側で作成する。
-    // -----------------------------------------------------------------
-    nidi_viewport::vulkan_setup::configure_quick_graphics_api_vulkan();
+    let labels: Vec<slint::SharedString> = renderer
+        .node_labels()
+        .into_iter()
+        .map(slint::SharedString::from)
+        .collect();
+    app.set_node_labels(ModelRc::new(VecModel::from(labels)));
 
-    let vulkan_ctx = unsafe {
-        origami_vulkan_bridge::vulkan_bridge::SharedVulkanContext::new()
-            .expect("failed to initialize shared Vulkan context")
-    };
-    origami_vulkan_bridge::vulkan_bridge::install_shared(vulkan_ctx);
-
-    let mesh_renderer = unsafe {
-        nidi_viewport::MeshRenderer::new(origami_vulkan_bridge::vulkan_bridge::shared())
-            .expect("failed to initialize MeshRenderer")
-    };
-    nidi_viewport::render_bridge::install(mesh_renderer);
-
-    let mut app = QGuiApplication::new();
-
-    // No-op unless the "Ayame" QQC2 style is active; keeps startup simple
-    // for now rather than pulling in origami-config's vault-based settings.
-    ayame::apply_theme("system", "");
-
-    nidi_viewport::vulkan_setup::register_qml_types();
-
-    // -----------------------------------------------------------------
-    // ステップ2: QQmlApplicationEngineを生成してQMLをロードし、
-    // ルートウィンドウ(QQC2.ApplicationWindow)を取得する。
-    // -----------------------------------------------------------------
-    let qml_url =
-        CString::new("qrc:/qt/qml/dev/nidi/App/qml/main.qml").expect("qml_url contains null byte");
-    let engine_ptr = unsafe { createEngine() };
-    let load_ok = unsafe { loadQml(engine_ptr, qml_url.as_ptr()) };
-    if !load_ok {
-        panic!("loadQml failed. Check stderr for QML load errors.");
+    if let Some(idx) = renderer.selected_node_index() {
+        app.set_selected_node_index(idx as i32);
+        let (x, y, rot, s) = renderer.node_transform();
+        app.set_node_x(x);
+        app.set_node_y(y);
+        app.set_node_rotation(rot);
+        app.set_node_scale(s);
+    } else {
+        app.set_selected_node_index(-1);
     }
+}
 
-    let window_ptr = unsafe { rootWindowOf(engine_ptr) };
-    if window_ptr == 0 {
-        panic!("rootWindowOf: root object is not a QQuickWindow");
-    }
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let settings = ViewportBridge::recommended_wgpu_settings();
+    slint::BackendSelector::new()
+        .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(settings))
+        .select()?;
 
-    // -----------------------------------------------------------------
-    // ステップ3: Vulkanインスタンスを注入し、ルートウィンドウに適用する。
-    // どちらもapp.exec()より前、シーングラフ初期化前に完了させる。
-    // -----------------------------------------------------------------
-    {
-        let vulkan_ctx = origami_vulkan_bridge::vulkan_bridge::shared();
-        let vk_instance_handle = vulkan_ctx.raw_instance.handle().as_raw();
-        if !nidi_viewport::vulkan_setup::initialize_shared_vulkan_instance(vk_instance_handle) {
-            panic!(
-                "initialize_shared_vulkan_instance failed. Check that required \
-                 Vulkan instance extensions (VK_KHR_surface, VK_KHR_wayland_surface) \
-                 were enabled when the VkInstance was created."
-            );
+    let app = MainWindow::new()?;
+    let gpu: Rc<RefCell<Option<ViewportGpu>>> = Rc::new(RefCell::new(None));
+
+    let weak_app = app.as_weak();
+    let gpu_for_render = gpu.clone();
+
+    app.window().set_rendering_notifier(move |state, api| {
+        let slint::GraphicsAPI::WGPU30 { device, queue, .. } = api else {
+            return;
+        };
+        let Some(app) = weak_app.upgrade() else {
+            return;
+        };
+
+        match state {
+            slint::RenderingState::RenderingSetup => {
+                let ctx = unsafe {
+                    VulkanContext::from_wgpu(device, queue)
+                        .expect("failed to initialize Vulkan context from wgpu")
+                };
+                let renderer = unsafe {
+                    MeshRenderer::new(&ctx).expect("failed to initialize MeshRenderer")
+                };
+
+                let mut bridge = ViewportBridge::new(1280, 800);
+                let _ = bridge.ensure_texture(device);
+                if let Ok(img) = bridge.to_slint_image() {
+                    app.set_viewport_image(img);
+                }
+                sync_ui_state(&app, &renderer);
+
+                *gpu_for_render.borrow_mut() = Some(ViewportGpu { renderer, bridge });
+            }
+            slint::RenderingState::BeforeRendering => {
+                let mut guard = gpu_for_render.borrow_mut();
+                let Some(g) = guard.as_mut() else {
+                    return;
+                };
+
+                let width = g.bridge.width();
+                let height = g.bridge.height();
+                if let Ok((texture, _)) = g.bridge.ensure_texture(device) {
+                    unsafe {
+                        let _ = g.renderer.render_to_texture(
+                            device,
+                            queue,
+                            texture,
+                            width,
+                            height,
+                        );
+                    }
+                }
+
+                // Update box select overlay
+                if let Some((rx, ry, rw, rh)) = g.renderer.box_select_rect() {
+                    app.set_box_select_active(true);
+                    app.set_box_select_x(rx);
+                    app.set_box_select_y(ry);
+                    app.set_box_select_w(rw);
+                    app.set_box_select_h(rh);
+                } else {
+                    app.set_box_select_active(false);
+                }
+
+                app.window().request_redraw();
+            }
+            _ => {}
         }
+    })?;
 
-        let vk_physical_device_handle = vulkan_ctx.raw_physical_device.as_raw();
-        let vk_device_handle = vulkan_ctx.raw_device_handle.as_raw();
-        if !nidi_viewport::vulkan_setup::apply_to_window(
-            window_ptr,
-            vk_physical_device_handle,
-            vk_device_handle,
-            vulkan_ctx.queue_family_index,
-            vulkan_ctx.queue_index,
-        ) {
-            panic!("apply_to_window failed. Check stderr for details.");
+    // Connect UI callbacks
+    let gpu_for_toggle_edit = gpu.clone();
+    let weak = app.as_weak();
+    app.on_toggle_edit_mode(move || {
+        let mut guard = gpu_for_toggle_edit.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            let next = !g.renderer.edit_mode();
+            g.renderer.set_edit_mode(next);
+            if let Some(app) = weak.upgrade() {
+                app.set_edit_mode(next);
+            }
         }
-    }
+    });
 
-    if let Some(app) = app.as_mut() {
-        app.exec();
-    }
+    let gpu_for_toggle_vertex = gpu.clone();
+    let weak = app.as_weak();
+    app.on_toggle_add_vertex_mode(move || {
+        let mut guard = gpu_for_toggle_vertex.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            let next = !g.renderer.add_vertex_mode();
+            g.renderer.set_add_vertex_mode(next);
+            if let Some(app) = weak.upgrade() {
+                app.set_add_vertex_mode(next);
+            }
+        }
+    });
 
-    // -----------------------------------------------------------------
-    // 終了処理: Qt側の参照を切り離し、QQmlApplicationEngineを破棄する。
-    // -----------------------------------------------------------------
-    nidi_viewport::vulkan_setup::release_shared_vulkan_instance();
-    unsafe {
-        destroyEngine(engine_ptr);
-    }
+    let gpu_for_add_node = gpu.clone();
+    let weak = app.as_weak();
+    app.on_add_node(move || {
+        let mut guard = gpu_for_add_node.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            g.renderer.add_mesh_node();
+            if let Some(app) = weak.upgrade() {
+                sync_ui_state(&app, &g.renderer);
+            }
+        }
+    });
+
+    let gpu_for_select_node = gpu.clone();
+    let weak = app.as_weak();
+    app.on_select_node(move |idx| {
+        let mut guard = gpu_for_select_node.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            if idx >= 0 {
+                g.renderer.select_node(idx as u32);
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui_state(&app, &g.renderer);
+            }
+        }
+    });
+
+    let gpu_for_transform = gpu.clone();
+    app.on_transform_changed(move |x, y, rot, s| {
+        let mut guard = gpu_for_transform.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            g.renderer.set_node_transform(x, y, rot, s);
+        }
+    });
+
+    let gpu_for_mouse = gpu.clone();
+    let weak = app.as_weak();
+    app.on_viewport_mouse_event(move |kind, x, y, shift| {
+        let mut guard = gpu_for_mouse.borrow_mut();
+        let Some(g) = guard.as_mut() else { return };
+        match kind {
+            0 => g.renderer.on_mouse_press(x, y, shift),
+            1 => g.renderer.on_mouse_right_press(x, y),
+            2 => g.renderer.on_mouse_middle_press(x, y),
+            3 => {
+                g.renderer.on_mouse_release();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui_state(&app, &g.renderer);
+                }
+            }
+            4 => g.renderer.on_mouse_move(x, y),
+            _ => {}
+        }
+    });
+
+    let gpu_for_wheel = gpu.clone();
+    app.on_viewport_wheel_event(move |delta_y| {
+        let mut guard = gpu_for_wheel.borrow_mut();
+        if let Some(g) = guard.as_mut() {
+            g.renderer.on_wheel(delta_y);
+        }
+    });
+
+    let gpu_for_key = gpu.clone();
+    let weak = app.as_weak();
+    app.on_viewport_key_press(move |key| {
+        let mut guard = gpu_for_key.borrow_mut();
+        let Some(g) = guard.as_mut() else { return };
+
+        let action = match key.as_str() {
+            "g" | "G" => Some(0), // Grab
+            "x" | "X" => Some(1), // Delete
+            "\u{1b}" => Some(2),  // Escape
+            "\n" | "\r" => Some(3), // Return / Enter
+            _ => None,
+        };
+
+        if let Some(a) = action {
+            g.renderer.on_key_press(a);
+            if let Some(app) = weak.upgrade() {
+                sync_ui_state(&app, &g.renderer);
+            }
+        }
+    });
+
+    app.run()?;
+    Ok(())
 }

@@ -92,14 +92,41 @@ impl Camera {
 
     /// Forward-facing basis vectors (eye -> target, and world +Y projected
     /// perpendicular to it), used by `pan_from` to translate `target` in
-    /// screen-aligned directions regardless of the current yaw/pitch.
+    /// screen-aligned directions regardless of the current yaw/pitch, and
+    /// by `MeshRenderer`'s Move Z tool to push/pull a vertex along the
+    /// camera's own view direction.
+    pub fn forward(&self) -> Vec3 {
+        (self.target - self.eye()).normalize()
+    }
+
     fn right(&self) -> Vec3 {
-        let forward = (self.target - self.eye()).normalize();
-        forward.cross(Vec3::Y).normalize()
+        self.forward().cross(Vec3::Y).normalize()
     }
 
     fn up(&self, forward: Vec3, right: Vec3) -> Vec3 {
         right.cross(forward).normalize()
+    }
+
+    /// World-space distance a single item-local pixel of drag should
+    /// cover at `distance` from the eye, at the camera's current zoom --
+    /// the scale factor `pan_from` uses (via `units_per_pixel`, always at
+    /// the target's own distance), exposed with an explicit `distance` so
+    /// other screen-relative drag gestures (e.g. `MeshRenderer`'s modal
+    /// vertex grab, which should scale by the *grabbed vertex's* own
+    /// eye-distance, not wherever the camera happens to be orbiting
+    /// around) can share the exact same "feels consistent at any zoom
+    /// level" derivation instead of re-deriving it.
+    pub fn units_per_pixel_at(&self, distance: f32, viewport_height: f32) -> f32 {
+        if viewport_height <= 0.0 {
+            return 0.0;
+        }
+        2.0 * distance * (self.fov_y_radians * 0.5).tan() / viewport_height
+    }
+
+    /// `units_per_pixel_at` at the camera's own target distance -- see
+    /// that method's doc.
+    pub fn units_per_pixel(&self, viewport_height: f32) -> f32 {
+        self.units_per_pixel_at(self.distance, viewport_height)
     }
 
     /// Sets `target` from a fixed `start_target` plus the cursor's total
@@ -119,12 +146,63 @@ impl Camera {
         if viewport_height <= 0.0 {
             return;
         }
-        let forward = (self.target - self.eye()).normalize();
+        let forward = self.forward();
         let right = self.right();
         let up = self.up(forward, right);
-        let units_per_px = 2.0 * self.distance * (self.fov_y_radians * 0.5).tan() / viewport_height;
+        let units_per_px = self.units_per_pixel(viewport_height);
         self.target =
             start_target - right * delta_x_px * units_per_px + up * delta_y_px * units_per_px;
+    }
+
+    /// Projects a world-space line segment to item-local pixel coordinates,
+    /// first clipping it against the camera's own near plane in view space.
+    /// Needed for any line whose endpoints are far enough apart to
+    /// plausibly straddle or cross behind the eye (e.g. a large static
+    /// reference grid, as opposed to `mesh_to_vertices`' particles, which
+    /// stay close to their owning node and in practice never do) --
+    /// `project_to_screen` has no clipping of its own, and a perspective-
+    /// divide by a negative or near-zero `w` doesn't just go off-screen, it
+    /// produces wild/huge pixel coordinates that make the whole line fan
+    /// out chaotically instead of simply not being drawn. Returns `None`
+    /// if the whole segment is behind the near plane.
+    pub fn project_segment_to_screen(
+        &self,
+        a: Vec3,
+        b: Vec3,
+        aspect: f32,
+        width: f32,
+        height: f32,
+    ) -> Option<(Vec2, Vec2)> {
+        let view = self.view_matrix();
+        let mut view_a = view.transform_point3(a);
+        let mut view_b = view.transform_point3(b);
+        // View space looks down -Z, so "in front of the near plane" means
+        // view_z <= -near.
+        let near_z = -self.near;
+        let a_behind = view_a.z > near_z;
+        let b_behind = view_b.z > near_z;
+        if a_behind && b_behind {
+            return None;
+        }
+        if a_behind != b_behind {
+            let t = (near_z - view_a.z) / (view_b.z - view_a.z);
+            let clipped = view_a.lerp(view_b, t);
+            if a_behind {
+                view_a = clipped;
+            } else {
+                view_b = clipped;
+            }
+        }
+        let proj = self.projection_matrix(aspect);
+        let to_screen = |view_pos: Vec3| -> Vec2 {
+            let clip = proj * Vec4::new(view_pos.x, view_pos.y, view_pos.z, 1.0);
+            let ndc = clip.truncate() / clip.w;
+            Vec2::new(
+                (ndc.x * 0.5 + 0.5) * width,
+                (1.0 - (ndc.y * 0.5 + 0.5)) * height,
+            )
+        };
+        Some((to_screen(view_a), to_screen(view_b)))
     }
 }
 
@@ -187,6 +265,43 @@ mod tests {
         let expected_dir = (camera.target - camera.eye()).normalize();
         assert!((dir - expected_dir).length() < 0.01);
         assert!((origin - camera.eye()).length() < 0.5);
+    }
+
+    #[test]
+    fn project_segment_to_screen_clips_a_segment_crossing_the_near_plane() {
+        let camera = Camera::default();
+        let aspect = 16.0 / 9.0;
+        // Eye is at (0,0,4) looking at the origin; a segment from far in
+        // front of it to far behind it straddles the near plane.
+        let (screen_a, screen_b) = camera
+            .project_segment_to_screen(
+                Vec3::new(0.0, 0.0, -10.0),
+                Vec3::new(0.0, 0.0, 20.0),
+                aspect,
+                1600.0,
+                900.0,
+            )
+            .expect("segment straddles the near plane, should still project partially");
+        // Both endpoints must land at finite, on-screen-ish coordinates --
+        // the whole point of clipping is that neither one blows up from a
+        // near-zero/negative `w` divide.
+        for p in [screen_a, screen_b] {
+            assert!(p.x.is_finite() && p.y.is_finite());
+            assert!(p.x.abs() < 1.0e6 && p.y.abs() < 1.0e6);
+        }
+    }
+
+    #[test]
+    fn project_segment_to_screen_drops_a_segment_fully_behind_the_camera() {
+        let camera = Camera::default();
+        let result = camera.project_segment_to_screen(
+            Vec3::new(0.0, 0.0, 10.0),
+            Vec3::new(0.0, 0.0, 20.0),
+            16.0 / 9.0,
+            1600.0,
+            900.0,
+        );
+        assert!(result.is_none());
     }
 
     #[test]

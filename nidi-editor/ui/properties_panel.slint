@@ -1,0 +1,138 @@
+import { Tokens } from "@origami/tokens.slint";
+import { NumberInput } from "@origami/number_input.slint";
+
+export component PropertiesPanel inherits Rectangle {
+    in-out property <float> node-x: 0.0;
+    in-out property <float> node-y: 0.0;
+    in-out property <float> node-rotation: 0.0;
+    in-out property <float> node-scale: 1.0;
+    in property <bool> has-selection: false;
+
+    callback transform-changed(float, float, float, float);
+
+    background: Tokens.surface;
+    border-width: Tokens.border-width;
+    border-color: Tokens.border-on-surface;
+    border-radius: Tokens.corner-radius;
+
+    VerticalLayout {
+        padding: Tokens.spacing-medium;
+        spacing: Tokens.spacing-large;
+
+        Text {
+            text: "Transform";
+            font-size: Tokens.font-size-large;
+            font-weight: 700;
+            color: Tokens.text-primary;
+        }
+
+        if !root.has-selection: Text {
+            text: "No node selected";
+            color: Tokens.text-disabled-on-surface;
+            font-size: Tokens.font-size-normal;
+        }
+
+        if root.has-selection: VerticalLayout {
+            spacing: Tokens.spacing-medium;
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+                alignment: space-between;
+
+                Text {
+                    text: "X";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-size-normal;
+                    vertical-alignment: center;
+                }
+
+                NumberInput {
+                    minimum: -10;
+                    maximum: 10;
+                    step: 0.05;
+                    decimals: 2;
+                    value: root.node-x;
+                    value-changed(v) => {
+                        root.node-x = v;
+                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+                alignment: space-between;
+
+                Text {
+                    text: "Y";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-size-normal;
+                    vertical-alignment: center;
+                }
+
+                NumberInput {
+                    minimum: -10;
+                    maximum: 10;
+                    step: 0.05;
+                    decimals: 2;
+                    value: root.node-y;
+                    value-changed(v) => {
+                        root.node-y = v;
+                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+                alignment: space-between;
+
+                Text {
+                    text: "Rotation";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-size-normal;
+                    vertical-alignment: center;
+                }
+
+                NumberInput {
+                    minimum: -360;
+                    maximum: 360;
+                    step: 1;
+                    decimals: 1;
+                    suffix: "°";
+                    value: root.node-rotation;
+                    value-changed(v) => {
+                        root.node-rotation = v;
+                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-medium;
+                alignment: space-between;
+
+                Text {
+                    text: "Scale";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-size-normal;
+                    vertical-alignment: center;
+                }
+
+                NumberInput {
+                    minimum: 0.1;
+                    maximum: 5;
+                    step: 0.05;
+                    decimals: 2;
+                    value: root.node-scale;
+                    value-changed(v) => {
+                        root.node-scale = v;
+                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    }
+                }
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+    }
+}

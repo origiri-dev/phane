@@ -33,6 +33,7 @@ mkShell rec {
 
     ##[ Wayland ]
     fontconfig
+    freetype
     openssl
     glib
     vulkan-loader
@@ -51,7 +52,13 @@ mkShell rec {
     qt6.qtsvg
   ];
 
-  PKG_CONFIG_PATH = "${pkgs.openssl.dev}/lib/pkgconfig";
+  PKG_CONFIG_PATH = lib.makeSearchPathOutput "dev" "lib/pkgconfig" [
+    pkgs.openssl
+    pkgs.fontconfig
+    pkgs.freetype
+    pkgs.wayland
+    pkgs.libxkbcommon
+  ];
   LD_LIBRARY_PATH =
     lib.makeLibraryPath [
       qt6.qtbase
@@ -64,6 +71,8 @@ mkShell rec {
       pkgs.wayland
       pkgs.libxkbcommon
       pkgs.pipewire
+      pkgs.fontconfig
+      pkgs.freetype
       pkgs.mesa
       pkgs.libGL
       pkgs.vulkan-loader

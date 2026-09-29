@@ -12,7 +12,9 @@
 
 use anyhow::{Context, Result};
 use ash::vk;
-use origami_vulkan_bridge::vk_buffer::{GpuBuffer, find_memory_type_index, write_into_buffer};
+use origami_viewport::vulkan::buffer::{
+    GpuBuffer, destroy_gpu_buffer, find_memory_type_index, write_into_buffer,
+};
 
 pub struct Texture {
     image: vk::Image,
@@ -96,7 +98,7 @@ impl Texture {
                 height,
             )
         }?;
-        unsafe { origami_vulkan_bridge::vk_buffer::destroy_gpu_buffer(ash_device, staging) };
+        unsafe { destroy_gpu_buffer(ash_device, staging) };
 
         let view_info = vk::ImageViewCreateInfo::default()
             .image(image)

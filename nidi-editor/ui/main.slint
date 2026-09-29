@@ -1,0 +1,207 @@
+import { Tokens } from "@origami/tokens.slint";
+import { ActionButton, ToggleButton } from "@origami/action_button.slint";
+import { Divider } from "@origami/components.slint";
+import { OutlinerPanel } from "outliner_panel.slint";
+import { PropertiesPanel } from "properties_panel.slint";
+
+export component MainWindow inherits Window {
+    title: "Nidi Editor";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 720px;
+    min-height: 480px;
+    background: Tokens.background;
+
+    // Viewport image and state
+    in-out property <image> viewport-image;
+    in-out property <bool> edit-mode: false;
+    in-out property <bool> add-vertex-mode: false;
+
+    // Box select overlay
+    in-out property <bool> box-select-active: false;
+    in-out property <length> box-select-x: 0px;
+    in-out property <length> box-select-y: 0px;
+    in-out property <length> box-select-w: 0px;
+    in-out property <length> box-select-h: 0px;
+
+    // Outliner & Selection
+    in-out property <[string]> node-labels: [];
+    in-out property <int> selected-node-index: -1;
+
+    // Transform
+    in-out property <float> node-x: 0.0;
+    in-out property <float> node-y: 0.0;
+    in-out property <float> node-rotation: 0.0;
+    in-out property <float> node-scale: 1.0;
+
+    // Callbacks
+    callback toggle-edit-mode();
+    callback toggle-add-vertex-mode();
+    callback add-node();
+    callback select-node(int);
+    callback transform-changed(float, float, float, float);
+
+    // Viewport interaction callbacks
+    // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move
+    callback viewport-mouse-event(int, length, length, bool);
+    callback viewport-wheel-event(float);
+    callback viewport-key-press(string);
+
+    forward-focus: focus-scope;
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // Top Toolbar
+        Rectangle {
+            height: 52px;
+            background: Tokens.surface;
+            border-width: Tokens.border-width;
+            border-color: Tokens.border-on-surface;
+
+            HorizontalLayout {
+                padding-left: Tokens.spacing-large;
+                padding-right: Tokens.spacing-large;
+                spacing: Tokens.spacing-medium;
+                alignment: center;
+
+                // App Brand
+                HorizontalLayout {
+                    spacing: Tokens.spacing-small;
+                    Text {
+                        text: "Nidi Editor";
+                        font-size: Tokens.font-size-large;
+                        font-weight: 800;
+                        color: Tokens.accent;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                // Mode Toggles
+                HorizontalLayout {
+                    spacing: Tokens.spacing-small;
+
+                    ToggleButton {
+                        text: root.edit-mode ? "Edit Mode: ON" : "Edit Mode: OFF";
+                        checked: root.edit-mode;
+                        toggled(on) => { root.toggle-edit-mode(); }
+                    }
+
+                    if root.edit-mode: ToggleButton {
+                        text: root.add-vertex-mode ? "Add Vertex: ON" : "Add Vertex: OFF";
+                        checked: root.add-vertex-mode;
+                        toggled(on) => { root.toggle-add-vertex-mode(); }
+                    }
+                }
+            }
+        }
+
+        // Main Content Area: Viewport + Side Panel
+        HorizontalLayout {
+            spacing: 0px;
+            vertical-stretch: 1;
+
+            // Viewport
+            viewport-area := Rectangle {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+                clip: true;
+                background: #14141c;
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.viewport-image;
+                }
+
+                // Rubber-band selection box
+                if root.box-select-active: Rectangle {
+                    x: root.box-select-x;
+                    y: root.box-select-y;
+                    width: root.box-select-w;
+                    height: root.box-select-h;
+                    border-color: #4da3ff;
+                    border-width: 1.5px;
+                    background: #4da3ff1a;
+                }
+
+                touch-area := TouchArea {
+                    width: 100%;
+                    height: 100%;
+
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            if (event.button == PointerEventButton.left) {
+                                root.viewport-mouse-event(0, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                            }
+                            if (event.button == PointerEventButton.right) {
+                                root.viewport-mouse-event(1, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                            }
+                            if (event.button == PointerEventButton.middle) {
+                                root.viewport-mouse-event(2, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                            }
+                            focus-scope.focus();
+                        }
+                        if (event.kind == PointerEventKind.up) {
+                            root.viewport-mouse-event(3, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                        }
+                    }
+
+                    moved => {
+                        root.viewport-mouse-event(4, self.mouse-x, self.mouse-y, false);
+                    }
+
+                    scroll-event(event) => {
+                        root.viewport-wheel-event(event.delta-y / 1px);
+                        return accept;
+                    }
+                }
+
+                focus-scope := FocusScope {
+                    key-pressed(event) => {
+                        root.viewport-key-press(event.text);
+                        return accept;
+                    }
+                }
+            }
+
+            // Divider between Viewport and Sidebar
+            Divider { vertical: true; }
+
+            // Right Sidebar (Outliner + Properties)
+            Rectangle {
+                width: 300px;
+                background: Tokens.surface-raised;
+
+                VerticalLayout {
+                    padding: Tokens.spacing-small;
+                    spacing: Tokens.spacing-small;
+
+                    OutlinerPanel {
+                        vertical-stretch: 1;
+                        node-labels: root.node-labels;
+                        selected-index: root.selected-node-index;
+                        add-node => { root.add-node(); }
+                        select-node(idx) => { root.select-node(idx); }
+                    }
+
+                    Divider {}
+
+                    PropertiesPanel {
+                        vertical-stretch: 1;
+                        has-selection: root.selected-node-index >= 0;
+                        node-x: root.node-x;
+                        node-y: root.node-y;
+                        node-rotation: root.node-rotation;
+                        node-scale: root.node-scale;
+                        transform-changed(x, y, rot, s) => {
+                            root.transform-changed(x, y, rot, s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

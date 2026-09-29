@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use nidi_core::PbdMesh;
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
@@ -29,36 +29,19 @@ struct Vertex {
     uv: [f32; 2],
 }
 
-fn build_indices(cols: usize, rows: usize) -> Vec<u16> {
-    let idx = |c: usize, r: usize| (r * cols + c) as u16;
-    let mut indices = Vec::with_capacity((cols - 1) * (rows - 1) * 6);
-    for r in 0..rows - 1 {
-        for c in 0..cols - 1 {
-            indices.push(idx(c, r));
-            indices.push(idx(c + 1, r));
-            indices.push(idx(c, r + 1));
-
-            indices.push(idx(c + 1, r));
-            indices.push(idx(c + 1, r + 1));
-            indices.push(idx(c, r + 1));
-        }
-    }
-    indices
+fn indices_from_faces(mesh: &PbdMesh) -> Vec<u16> {
+    mesh.faces
+        .iter()
+        .flat_map(|&[a, b, c]| [a as u16, b as u16, c as u16])
+        .collect()
 }
 
 fn mesh_to_vertices(mesh: &PbdMesh) -> Vec<Vertex> {
     mesh.particles
         .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let c = i % mesh.cols;
-            let r = i / mesh.cols;
-            let u = c as f32 / (mesh.cols - 1) as f32;
-            let v = 1.0 - r as f32 / (mesh.rows - 1) as f32;
-            Vertex {
-                pos: [p.pos.x, p.pos.y],
-                uv: [u, v],
-            }
+        .map(|p| Vertex {
+            pos: [p.pos.x, p.pos.y],
+            uv: [p.uv.x, p.uv.y],
         })
         .collect()
 }
@@ -76,8 +59,8 @@ struct State {
     num_indices: u32,
     bind_group: wgpu::BindGroup,
     mesh: PbdMesh,
-    cursor: Vec2,
-    grabbed: Vec<(usize, Vec2)>,
+    cursor: Vec3,
+    grabbed: Vec<(usize, Vec3)>,
     dragging: bool,
     last_frame: Instant,
 }
@@ -266,7 +249,7 @@ impl State {
             SOLVER_ITERATIONS,
         );
         let vertices = mesh_to_vertices(&mesh);
-        let indices = build_indices(GRID_COLS, GRID_ROWS);
+        let indices = indices_from_faces(&mesh);
         let num_indices = indices.len() as u32;
 
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -293,7 +276,7 @@ impl State {
             num_indices,
             bind_group,
             mesh,
-            cursor: Vec2::ZERO,
+            cursor: Vec3::ZERO,
             grabbed: Vec::new(),
             dragging: false,
             last_frame: Instant::now(),
@@ -313,7 +296,7 @@ impl State {
     fn on_cursor_moved(&mut self, position: winit::dpi::PhysicalPosition<f64>) {
         let ndc_x = (position.x / self.size.width as f64) * 2.0 - 1.0;
         let ndc_y = 1.0 - (position.y / self.size.height as f64) * 2.0;
-        self.cursor = Vec2::new(ndc_x as f32, ndc_y as f32);
+        self.cursor = Vec3::new(ndc_x as f32, ndc_y as f32, 0.0);
     }
 
     fn on_mouse_input(&mut self, state: ElementState, button: MouseButton) {
