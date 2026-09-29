@@ -1,11 +1,11 @@
 [package]
 name = "nidi-core"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-bitflags = "2"
-glam = "0.33"
+bitflags = { workspace = true }
+glam = { workspace = true }
 
 [dev-dependencies]
 bytemuck = { version = "1.25.2", features = ["derive"] }

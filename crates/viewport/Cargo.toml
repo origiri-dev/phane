@@ -1,17 +1,17 @@
 [package]
 name = "nidi-viewport"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-nidi-core = { path = "../core" }
-origami-viewport = { path = "../../../origami-frameworks/origami-kit/viewport" }
+nidi-core = { workspace = true }
+origami-viewport = { workspace = true }
 
-anyhow = "1"
-ash = "0.38"
-glam = "0.33"
-image = "0.25"
-naga = { version = "30", features = ["wgsl-in", "spv-out"] }
-wgpu = { version = "30", default-features = false, features = ["wgsl"] }
-wgpu-hal = { version = "30", features = ["vulkan"] }
-wgpu-types = "30"
+anyhow = { workspace = true }
+ash = { workspace = true }
+glam = { workspace = true }
+image = { workspace = true }
+naga = { workspace = true }
+wgpu = { workspace = true }
+wgpu-hal = { workspace = true }
+wgpu-types = { workspace = true }

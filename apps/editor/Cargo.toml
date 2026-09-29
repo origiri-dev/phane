@@ -1,29 +1,19 @@
 [package]
 name = "nidi-editor"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 
 [[bin]]
 name = "nidi-editor"
 path = "src/main.rs"
 
 [dependencies]
-nidi-viewport = { path = "../../crates/viewport" }
-origami = { path = "../../../origami-frameworks/origami" }
-origami-viewport = { path = "../../../origami-frameworks/origami-kit/viewport" }
-wgpu = { version = "30", default-features = false, features = ["wgsl"] }
-
-slint = { version = "1.18", default-features = false, features = [
-  "backend-winit",
-  "renderer-skia",
-  "renderer-software",
-  "accessibility",
-  "compat-1-2",
-  "image-default-formats",
-  "unstable-winit-030",
-  "unstable-wgpu-30",
-] }
+nidi-viewport = { workspace = true }
+origami = { workspace = true }
+origami-viewport = { workspace = true }
+wgpu = { workspace = true }
+slint = { workspace = true }
 
 [build-dependencies]
-origami-build = { path = "../../../origami-frameworks/origami-build" }
-slint-build = "1.18"
+origami-build = { workspace = true }
+slint-build = { workspace = true }
