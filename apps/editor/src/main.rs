@@ -2,14 +2,141 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nidi_viewport::{MeshRenderer, VulkanContext};
+use origami::edit::DividerDragBaseline;
+use origami::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
+use origami::pane_tree::{PaneNode, PaneTree, SplitChild};
 use origami_viewport::ViewportBridge;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use serde_json::json;
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
 
 struct ViewportGpu {
     renderer: MeshRenderer,
     bridge: ViewportBridge,
+}
+
+fn kind_str(kind: CellKind) -> &'static str {
+    match kind {
+        CellKind::Content => "content",
+        CellKind::TabLabel => "tab-label",
+        CellKind::TabAdd => "tab-add",
+        CellKind::DrawerRail => "drawer-rail",
+        CellKind::Divider => "divider",
+        CellKind::GroupFrame => "group-frame",
+        CellKind::Leaf => "leaf",
+        CellKind::Header => "header",
+    }
+}
+
+fn snap_px(v: f32) -> f32 {
+    v.round()
+}
+
+fn menus_for(_view_type: &str) -> Vec<MenuBarMenu> {
+    // Nidi has no per-pane menus yet; return empty list.
+    Vec::new()
+}
+
+fn to_cell(r: &PaneRect) -> PaneCell {
+    let x0 = snap_px(r.rect.x);
+    let y0 = snap_px(r.rect.y);
+    let x1 = snap_px(r.rect.x + r.rect.w);
+    let y1 = snap_px(r.rect.y + r.rect.h);
+    PaneCell {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+        z: r.z,
+        kind: SharedString::from(kind_str(r.kind)),
+        id: r.id,
+        child_id: r.child_id,
+        index: r.index,
+        extra: r.extra,
+        view_type: SharedString::from(r.view_type.as_str()),
+        title: SharedString::from(r.title.as_str()),
+        active: r.active,
+        menus: ModelRc::new(VecModel::from(menus_for(r.view_type.as_str()))),
+    }
+}
+
+fn create_nidi_tree() -> PaneNode {
+    PaneNode::Split {
+        id: Some(1),
+        orientation: "horizontal".into(),
+        children: vec![
+            SplitChild {
+                size: 0.72,
+                node: PaneNode::Pane {
+                    id: 2,
+                    title: "Viewport".into(),
+                    view_type: "viewport".into(),
+                    props: json!({}),
+                },
+            },
+            SplitChild {
+                size: 0.28,
+                node: PaneNode::Split {
+                    id: Some(3),
+                    orientation: "vertical".into(),
+                    children: vec![
+                        SplitChild {
+                            size: 0.40,
+                            node: PaneNode::Pane {
+                                id: 4,
+                                title: "Outliner".into(),
+                                view_type: "outliner".into(),
+                                props: json!({}),
+                            },
+                        },
+                        SplitChild {
+                            size: 0.60,
+                            node: PaneNode::Pane {
+                                id: 5,
+                                title: "Properties".into(),
+                                view_type: "properties".into(),
+                                props: json!({}),
+                            },
+                        },
+                    ],
+                },
+            },
+        ],
+    }
+}
+
+struct PaneState {
+    tree: PaneTree,
+    viewport: Rect,
+    metrics: LayoutMetrics,
+    maximized_leaf_id: Option<i32>,
+    cells_model: Rc<VecModel<PaneCell>>,
+    divider_drag: Option<DividerDragBaseline>,
+}
+
+fn relayout_panes(state: &Rc<RefCell<PaneState>>, app: &MainWindow) {
+    let st = state.borrow();
+    let rects = match &st.tree.root {
+        Some(root) => layout_tree(root, st.viewport, &st.metrics, None, st.maximized_leaf_id),
+        None => Vec::new(),
+    };
+    let cells: Vec<PaneCell> = rects.iter().map(to_cell).collect();
+    let model = st.cells_model.clone();
+    app.set_maximized_leaf_id(st.maximized_leaf_id.unwrap_or(-1));
+    drop(st);
+
+    let new_len = cells.len();
+    for (i, cell) in cells.into_iter().enumerate() {
+        if i < model.row_count() {
+            model.set_row_data(i, cell);
+        } else {
+            model.push(cell);
+        }
+    }
+    while model.row_count() > new_len {
+        model.remove(model.row_count() - 1);
+    }
 }
 
 fn sync_ui_state(app: &MainWindow, renderer: &MeshRenderer) {
@@ -48,6 +175,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .select()?;
 
     let app = MainWindow::new()?;
+    let cells_model = Rc::new(VecModel::default());
+    let pane_state = Rc::new(RefCell::new(PaneState {
+        tree: PaneTree::new(Some(create_nidi_tree())),
+        viewport: Rect::new(0.0, 0.0, 1280.0, 748.0),
+        metrics: LayoutMetrics::default(),
+        maximized_leaf_id: None,
+        cells_model: cells_model.clone(),
+        divider_drag: None,
+    }));
+    app.set_pane_cells(ModelRc::from(cells_model));
+    relayout_panes(&pane_state, &app);
+
     let gpu: Rc<RefCell<Option<ViewportGpu>>> = Rc::new(RefCell::new(None));
 
     let weak_app = app.as_weak();
@@ -67,9 +206,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     VulkanContext::from_wgpu(device, queue)
                         .expect("failed to initialize Vulkan context from wgpu")
                 };
-                let renderer = unsafe {
-                    MeshRenderer::new(&ctx).expect("failed to initialize MeshRenderer")
-                };
+                let renderer =
+                    unsafe { MeshRenderer::new(&ctx).expect("failed to initialize MeshRenderer") };
 
                 let mut bridge = ViewportBridge::new(1280, 800);
                 let _ = bridge.ensure_texture(device);
@@ -88,15 +226,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 let width = g.bridge.width();
                 let height = g.bridge.height();
-                if let Ok((texture, _)) = g.bridge.ensure_texture(device) {
+                if let Ok((texture, recreated)) = g.bridge.ensure_texture(device) {
                     unsafe {
-                        let _ = g.renderer.render_to_texture(
-                            device,
-                            queue,
-                            texture,
-                            width,
-                            height,
-                        );
+                        let _ = g
+                            .renderer
+                            .render_to_texture(device, queue, texture, width, height);
+                    }
+                    if recreated {
+                        if let Ok(img) = g.bridge.to_slint_image() {
+                            app.set_viewport_image(img);
+                        }
                     }
                 }
 
@@ -116,6 +255,132 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         }
     })?;
+
+    // Pane Callbacks
+    {
+        let pane_state = pane_state.clone();
+        let app_weak = app.as_weak();
+        app.on_relayout(move |w, h| {
+            if let Some(app) = app_weak.upgrade() {
+                {
+                    let mut st = pane_state.borrow_mut();
+                    st.viewport = Rect::new(0.0, 0.0, w, h);
+                }
+                relayout_panes(&pane_state, &app);
+            }
+        });
+    }
+
+    {
+        let pane_state = pane_state.clone();
+        let app_weak = app.as_weak();
+        app.on_select_tab(move |group_id, index| {
+            if let Some(app) = app_weak.upgrade() {
+                {
+                    let mut st = pane_state.borrow_mut();
+                    if let Some(root) = st.tree.root.as_mut() {
+                        if let Some(PaneNode::Tabs { current_index, .. }) =
+                            root.find_node_mut(group_id)
+                        {
+                            *current_index = index as usize;
+                        }
+                    }
+                }
+                relayout_panes(&pane_state, &app);
+            }
+        });
+    }
+
+    {
+        let pane_state = pane_state.clone();
+        let app_weak = app.as_weak();
+        app.on_toggle_drawer(move |drawer_id| {
+            if let Some(app) = app_weak.upgrade() {
+                pane_state
+                    .borrow_mut()
+                    .tree
+                    .toggle_drawer_expanded(drawer_id);
+                relayout_panes(&pane_state, &app);
+            }
+        });
+    }
+
+    {
+        let pane_state = pane_state.clone();
+        let app_weak = app.as_weak();
+        app.on_convert_group(move |group_id| {
+            if let Some(app) = app_weak.upgrade() {
+                pane_state.borrow_mut().tree.convert_group(group_id);
+                relayout_panes(&pane_state, &app);
+            }
+        });
+    }
+
+    {
+        let pane_state = pane_state.clone();
+        let app_weak = app.as_weak();
+        app.on_toggle_maximize(move |leaf_id| {
+            if let Some(app) = app_weak.upgrade() {
+                {
+                    let mut st = pane_state.borrow_mut();
+                    st.maximized_leaf_id = if st.maximized_leaf_id == Some(leaf_id) {
+                        None
+                    } else {
+                        Some(leaf_id)
+                    };
+                }
+                relayout_panes(&pane_state, &app);
+            }
+        });
+    }
+
+    {
+        let pane_state = pane_state.clone();
+        app.on_resize_divider_start(move |split_id, index| {
+            let mut st = pane_state.borrow_mut();
+            st.divider_drag = st.tree.divider_baseline(split_id, index as usize);
+        });
+    }
+
+    {
+        let pane_state = pane_state.clone();
+        let app_weak = app.as_weak();
+        app.on_resize_divider(move |split_id, _index, pair_px, total_delta_px| {
+            if let Some(app) = app_weak.upgrade() {
+                let mut st = pane_state.borrow_mut();
+                let baseline = st.divider_drag.filter(|b| b.split_id == split_id);
+                if let Some(baseline) = baseline {
+                    st.tree.resize_pair(baseline, pair_px, total_delta_px);
+                }
+                drop(st);
+                relayout_panes(&pane_state, &app);
+            }
+        });
+    }
+
+    {
+        let pane_state = pane_state.clone();
+        app.on_resize_divider_end(move || {
+            let mut st = pane_state.borrow_mut();
+            st.divider_drag = None;
+        });
+    }
+
+    {
+        let gpu_for_viewport_resize = gpu.clone();
+        let app_weak = app.as_weak();
+        app.on_viewport_resized(move |w, h| {
+            let width = (w as u32).max(1);
+            let height = (h as u32).max(1);
+            let mut guard = gpu_for_viewport_resize.borrow_mut();
+            if let Some(g) = guard.as_mut() {
+                g.bridge.resize(width, height);
+            }
+            if let Some(app) = app_weak.upgrade() {
+                app.window().request_redraw();
+            }
+        });
+    }
 
     // Connect UI callbacks
     let gpu_for_toggle_edit = gpu.clone();
@@ -195,7 +460,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.on_physics_changed(move |damping, anchor, iterations| {
         let mut guard = gpu_for_physics.borrow_mut();
         if let Some(g) = guard.as_mut() {
-            g.renderer.set_selected_node_physics(damping, anchor, iterations as u32);
+            g.renderer
+                .set_selected_node_physics(damping, anchor, iterations as u32);
         }
     });
 
@@ -264,7 +530,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Some(1)
             }
-            "\u{1b}" => Some(2),  // Escape
+            "\u{1b}" => Some(2),    // Escape
             "\n" | "\r" => Some(3), // Return / Enter
             _ => None,
         };

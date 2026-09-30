@@ -3022,6 +3022,7 @@ dependencies = [
  "origami",
  "origami-build",
  "origami-viewport",
+ "serde_json",
  "slint",
  "slint-build",
  "wgpu",

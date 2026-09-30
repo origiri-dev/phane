@@ -146,7 +146,8 @@ impl PbdMesh {
     /// `rest_length` computed from their current positions.
     pub fn add_constraint(&mut self, a: usize, b: usize) {
         let rest_length = self.particles[a].pos.distance(self.particles[b].pos);
-        self.constraints.push(DistanceConstraint { a, b, rest_length });
+        self.constraints
+            .push(DistanceConstraint { a, b, rest_length });
     }
 
     /// Adds a triangle face referencing three existing particles.
@@ -163,8 +164,7 @@ impl PbdMesh {
     /// this -- removal can silently renumber the particle that used to sit
     /// at the end of `particles`.
     pub fn remove_vertex(&mut self, index: usize) {
-        self.constraints
-            .retain(|c| c.a != index && c.b != index);
+        self.constraints.retain(|c| c.a != index && c.b != index);
         self.faces.retain(|f| !f.contains(&index));
 
         let last = self.particles.len() - 1;
@@ -424,14 +424,14 @@ mod tests {
         // The b-c constraint should survive (neither endpoint was `a`) and
         // have had any reference to the old last-index (2, i.e. `c`)
         // remapped to c's new index (0).
-        let survived = mesh
-            .constraints
-            .iter()
-            .any(|constraint| {
-                let ends = [constraint.a, constraint.b];
-                ends.contains(&b) && ends.contains(&0)
-            });
-        assert!(survived, "b-c constraint should survive with c remapped to index 0");
+        let survived = mesh.constraints.iter().any(|constraint| {
+            let ends = [constraint.a, constraint.b];
+            ends.contains(&b) && ends.contains(&0)
+        });
+        assert!(
+            survived,
+            "b-c constraint should survive with c remapped to index 0"
+        );
     }
 
     fn triangle_mesh() -> PbdMesh {
@@ -460,7 +460,9 @@ mod tests {
     fn face_containing_finds_interior_point_and_misses_outside_point() {
         let mesh = triangle_mesh();
         let (origin, dir) = ray_straight_down_through(0.5, 0.5);
-        let (face_index, hit) = mesh.face_containing(origin, dir).expect("ray should hit the flat triangle");
+        let (face_index, hit) = mesh
+            .face_containing(origin, dir)
+            .expect("ray should hit the flat triangle");
         assert_eq!(face_index, 0);
         assert!((hit - Vec3::new(0.5, 0.5, 0.0)).length() < 1e-5);
 
@@ -487,7 +489,9 @@ mod tests {
         mesh.add_face(a, b, c);
 
         let (origin, dir) = ray_straight_down_through(0.5, 0.5);
-        let (face_index, hit) = mesh.face_containing(origin, dir).expect("ray should hit the tilted triangle");
+        let (face_index, hit) = mesh
+            .face_containing(origin, dir)
+            .expect("ray should hit the tilted triangle");
         assert_eq!(face_index, 0);
         assert!((hit - Vec3::new(0.5, 0.5, 0.25)).length() < 1e-5);
     }

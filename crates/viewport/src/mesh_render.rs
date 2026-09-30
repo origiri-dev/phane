@@ -18,11 +18,11 @@ use anyhow::{Context, Result};
 use ash::vk;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use nidi_core::{Geometry, NodeId, PbdMesh, Scene, Transform};
+pub use origami_viewport::vulkan::VulkanContext;
 use origami_viewport::vulkan::buffer::{
     GpuBuffer, compile_spirv, create_instance_buffer, destroy_gpu_buffer, find_memory_type_index,
     sample_count_flags, write_into_buffer,
 };
-pub use origami_viewport::vulkan::VulkanContext;
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
@@ -289,8 +289,7 @@ impl<T> DeferredGrowBuffer<T> {
             if let Some(old) = self.buffer.take() {
                 retiring_buffers.push((frame_counter, old));
             }
-            self.buffer =
-                unsafe { create_instance_buffer(ash_device, memory_properties, data) }?;
+            self.buffer = unsafe { create_instance_buffer(ash_device, memory_properties, data) }?;
             self.capacity_bytes = needed_bytes;
         }
         Ok(())
@@ -325,14 +324,22 @@ fn build_grid_lines() -> Vec<(Vec3, Vec3, [f32; 4])> {
         lines.push((
             Vec3::new(-extent, offset, 0.0),
             Vec3::new(extent, offset, 0.0),
-            if is_axis { GRID_AXIS_X_COLOR } else { GRID_LINE_COLOR },
+            if is_axis {
+                GRID_AXIS_X_COLOR
+            } else {
+                GRID_LINE_COLOR
+            },
         ));
         // Line parallel to the Y axis, at X=offset -- the Y axis when
         // offset is 0.
         lines.push((
             Vec3::new(offset, -extent, 0.0),
             Vec3::new(offset, extent, 0.0),
-            if is_axis { GRID_AXIS_Y_COLOR } else { GRID_LINE_COLOR },
+            if is_axis {
+                GRID_AXIS_Y_COLOR
+            } else {
+                GRID_LINE_COLOR
+            },
         ));
     }
     lines
@@ -1070,7 +1077,8 @@ impl MeshRenderer {
         }
 
         for id in self.nodes_sorted_by_distance(true) {
-            let Some(index) = self.nearest_particle_on_screen(id, screen_x, screen_y, GRAB_RADIUS_PX)
+            let Some(index) =
+                self.nearest_particle_on_screen(id, screen_x, screen_y, GRAB_RADIUS_PX)
             else {
                 continue;
             };
@@ -1142,10 +1150,9 @@ impl MeshRenderer {
             if let Some((old_buffer, _)) = self.index_buffers.remove(&id) {
                 self.retiring_buffers.push((self.frame_counter, old_buffer));
             }
-            let index_buffer = unsafe {
-                create_index_buffer(&self.ash_device, &self.memory_properties, &indices)
-            }
-            .expect("failed to rebuild index buffer after a topology edit");
+            let index_buffer =
+                unsafe { create_index_buffer(&self.ash_device, &self.memory_properties, &indices) }
+                    .expect("failed to rebuild index buffer after a topology edit");
             self.index_buffers.insert(id, (index_buffer, index_count));
         }
     }
@@ -1468,16 +1475,27 @@ impl MeshRenderer {
         let id = self.selected_node?;
         let node = self.scene.node(id)?;
         if let Some(Geometry::PbdMesh(ref mesh)) = node.geometry {
-            Some((mesh.damping, mesh.anchor_strength, mesh.solver_iterations as u32))
+            Some((
+                mesh.damping,
+                mesh.anchor_strength,
+                mesh.solver_iterations as u32,
+            ))
         } else {
             None
         }
     }
 
     /// Sets the selected node's physics parameters.
-    pub fn set_selected_node_physics(&mut self, damping: f32, anchor_strength: f32, iterations: u32) {
+    pub fn set_selected_node_physics(
+        &mut self,
+        damping: f32,
+        anchor_strength: f32,
+        iterations: u32,
+    ) {
         let Some(id) = self.selected_node else { return };
-        let Some(node) = self.scene.node_mut(id) else { return };
+        let Some(node) = self.scene.node_mut(id) else {
+            return;
+        };
         if let Some(Geometry::PbdMesh(ref mut mesh)) = node.geometry {
             mesh.damping = damping.clamp(0.0, 1.0);
             mesh.anchor_strength = anchor_strength.max(0.0);
@@ -1488,7 +1506,9 @@ impl MeshRenderer {
     /// Plucks the selected node's mesh particles to trigger physics wobble.
     pub fn pluck_selected_node(&mut self) {
         let Some(id) = self.selected_node else { return };
-        let Some(node) = self.scene.node_mut(id) else { return };
+        let Some(node) = self.scene.node_mut(id) else {
+            return;
+        };
         if let Some(Geometry::PbdMesh(ref mut mesh)) = node.geometry {
             mesh.pluck(Vec3::ZERO, PLUCK_RADIUS, PLUCK_OFFSET);
         }
@@ -1497,8 +1517,12 @@ impl MeshRenderer {
     /// Removes the selected node and selects an adjacent node if available.
     /// Returns true if a node was removed.
     pub fn remove_selected_node(&mut self) -> bool {
-        let Some(id) = self.selected_node else { return false };
-        let Some(pos) = self.mesh_nodes.iter().position(|&n| n == id) else { return false };
+        let Some(id) = self.selected_node else {
+            return false;
+        };
+        let Some(pos) = self.mesh_nodes.iter().position(|&n| n == id) else {
+            return false;
+        };
 
         self.mesh_nodes.remove(pos);
         if let Some((old_buffer, _)) = self.index_buffers.remove(&id) {
@@ -1893,7 +1917,10 @@ impl MeshRenderer {
         let mut modal_grab_by_node: HashMap<NodeId, Vec<(usize, Vec3)>> = HashMap::new();
         if let Some(grab) = &self.modal_grab {
             for &(id, index, world_pos, _) in &grab.grab_positions {
-                modal_grab_by_node.entry(id).or_default().push((index, world_pos));
+                modal_grab_by_node
+                    .entry(id)
+                    .or_default()
+                    .push((index, world_pos));
             }
         }
         // Farthest-first so nearer nodes draw on top (painter's algorithm --
@@ -2312,10 +2339,7 @@ impl MeshRenderer {
         }
 
         let mut pass = unsafe {
-            origami_viewport::vulkan::OffscreenPass::new(
-                self.ctx.clone(),
-                [0.08, 0.08, 0.11, 1.0],
-            )?
+            origami_viewport::vulkan::OffscreenPass::new(self.ctx.clone(), [0.08, 0.08, 0.11, 1.0])?
         };
 
         let mvp = Mat4::IDENTITY.to_cols_array();
@@ -2334,6 +2358,3 @@ impl MeshRenderer {
         }
     }
 }
-
-
-

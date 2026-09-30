@@ -18,9 +18,6 @@ export component PropertiesPanel inherits Rectangle {
     callback pluck-node();
 
     background: Tokens.surface;
-    border-width: Tokens.border-width;
-    border-color: Tokens.border-on-surface;
-    border-radius: Tokens.corner-radius;
 
     VerticalLayout {
         padding: Tokens.spacing-medium;
@@ -139,7 +136,7 @@ export component PropertiesPanel inherits Rectangle {
                 }
             }
 
-            Divider {}
+            Divider { }
 
             Text {
                 text: "Physics (PBD)";
@@ -226,6 +223,8 @@ export component PropertiesPanel inherits Rectangle {
             }
         }
 
-        Rectangle { vertical-stretch: 1; }
+        Rectangle {
+            vertical-stretch: 1;
+        }
     }
 }

@@ -9,9 +9,6 @@ export component OutlinerPanel inherits Rectangle {
     callback select-node(int);
 
     background: Tokens.surface;
-    border-width: Tokens.border-width;
-    border-color: Tokens.border-on-surface;
-    border-radius: Tokens.corner-radius;
 
     VerticalLayout {
         padding: Tokens.spacing-medium;
@@ -52,7 +49,7 @@ export component OutlinerPanel inherits Rectangle {
                 height: 32px;
                 border-radius: Tokens.corner-radius;
                 background: i == root.selected-index ? Tokens.selected-on-surface :
-                            item-touch.has-hover ? Tokens.hover-on-surface : transparent;
+                    item-touch.has-hover ? Tokens.hover-on-surface : transparent;
                 border-width: i == root.selected-index ? Tokens.border-width : 0px;
                 border-color: Tokens.accent;
 
@@ -78,6 +75,8 @@ export component OutlinerPanel inherits Rectangle {
             }
         }
 
-        Rectangle { vertical-stretch: 1; }
+        Rectangle {
+            vertical-stretch: 1;
+        }
     }
 }
