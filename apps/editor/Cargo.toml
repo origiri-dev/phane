@@ -12,6 +12,7 @@ nidi-viewport = { workspace = true }
 
 #= Origami Frameworks
 origami = { workspace = true }
+origami-icons = { workspace = true }
 origami-panes = { workspace = true }
 origami-viewport = { workspace = true }
 

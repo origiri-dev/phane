@@ -2839,6 +2839,7 @@ dependencies = [
  "nidi-viewport",
  "origami",
  "origami-build",
+ "origami-icons",
  "origami-panes",
  "origami-viewport",
  "serde_json",
@@ -3364,6 +3365,10 @@ version = "0.1.0"
 dependencies = [
  "slint-build",
 ]
+
+[[package]]
+name = "origami-icons"
+version = "0.1.0"
 
 [[package]]
 name = "origami-panes"
