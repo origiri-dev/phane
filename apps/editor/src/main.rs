@@ -2,9 +2,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nidi_viewport::{MeshRenderer, VulkanContext};
-use origami::edit::DividerDragBaseline;
-use origami::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
-use origami::pane_tree::{PaneNode, PaneTree, SplitChild};
+use origami_panes::edit::DividerDragBaseline;
+use origami_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
+use origami_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
 use origami_viewport::ViewportBridge;
 use serde_json::json;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
