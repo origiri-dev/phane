@@ -3358,10 +3358,12 @@ dependencies = [
 [[package]]
 name = "origami"
 version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#8fb43fa8a14aedc9919719b1d88d73dcb6629958"
 
 [[package]]
 name = "origami-build"
 version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#8fb43fa8a14aedc9919719b1d88d73dcb6629958"
 dependencies = [
  "slint-build",
 ]
@@ -3369,10 +3371,15 @@ dependencies = [
 [[package]]
 name = "origami-icons"
 version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#8fb43fa8a14aedc9919719b1d88d73dcb6629958"
+dependencies = [
+ "flate2",
+]
 
 [[package]]
 name = "origami-panes"
 version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#8fb43fa8a14aedc9919719b1d88d73dcb6629958"
 dependencies = [
  "serde",
  "serde_json",
@@ -3381,6 +3388,7 @@ dependencies = [
 [[package]]
 name = "origami-viewport"
 version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#8fb43fa8a14aedc9919719b1d88d73dcb6629958"
 dependencies = [
  "anyhow",
  "ash",
