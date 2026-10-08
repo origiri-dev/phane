@@ -26,6 +26,7 @@ mkShell rec {
     tomet-lsp
     tmtbook
     twrit
+    deno
     slint-lsp
     slint-viewer
     just
