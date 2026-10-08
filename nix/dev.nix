@@ -84,6 +84,6 @@ mkShell rec {
   VK_LAYER_PATH = "${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d";
 
   shellHook = ''
-    echo "🧪 Rust Nidi"
+    echo "🧪 Rust Orie"
   '';
 }

@@ -19,10 +19,10 @@ let
   src = ../..;
   commonArgs = {
     inherit src;
-    pname = "nidi";
+    pname = "orie";
     version = "0.1.0";
 
-    cargoExtraArgs = "-p nidi-editor";
+    cargoExtraArgs = "-p orie-editor";
 
     nativeBuildInputs = [
       pkg-config
@@ -50,8 +50,8 @@ craneLib.buildPackage (
     doCheck = false;
 
     meta = {
-      description = "Nidi Scene Editor";
-      mainProgram = "nidi";
+      description = "Orie Scene Editor";
+      mainProgram = "orie-editor";
       license = lib.licenses.unfree;
     };
   }

@@ -1,10 +1,10 @@
 [package]
-name = "nidi-viewport"
+name = "orie-viewport"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nidi-core = { workspace = true }
+orie-core = { workspace = true }
 
 #= Origami Frameworks
 origami-viewport = { workspace = true }

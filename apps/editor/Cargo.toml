@@ -1,14 +1,14 @@
 [package]
-name = "nidi-editor"
+name = "orie-editor"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "nidi-editor"
+name = "orie-editor"
 path = "src/main.rs"
 
 [dependencies]
-nidi-viewport = { workspace = true }
+orie-viewport = { workspace = true }
 
 #= Origami Frameworks
 origami = { workspace = true }

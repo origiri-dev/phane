@@ -64,7 +64,7 @@ pub enum Geometry {
 }
 
 /// Deliberately minimal (flat color only) until texturing exists in
-/// `nidi-viewport`.
+/// `orie-viewport`.
 pub struct Material {
     pub base_color: [f32; 4],
 }

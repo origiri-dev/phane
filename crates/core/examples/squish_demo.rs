@@ -1,5 +1,5 @@
 //! Interactive demo: drag the mesh with the left mouse button and release to
-//! watch it spring back. Validates the PBD physics in `nidi_core::physics`
+//! watch it spring back. Validates the PBD physics in `orie_core::physics`
 //! end-to-end with a real wgpu render loop.
 
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
-use nidi_core::PbdMesh;
+use orie_core::PbdMesh;
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -416,7 +416,7 @@ impl ApplicationHandler for App {
                 event_loop
                     .create_window(
                         Window::default_attributes()
-                            .with_title("nidi squish demo — drag with left mouse button"),
+                            .with_title("orie squish demo — drag with left mouse button"),
                     )
                     .expect("failed to create window"),
             );

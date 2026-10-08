@@ -1,5 +1,5 @@
 {
-  description = "Nidi - 3D editor and spatial runtime";
+  description = "Orie - 3D editor and spatial runtime";
 
   nixConfig = {
     extra-substituters = [ "https://tomet.cachix.org" ];

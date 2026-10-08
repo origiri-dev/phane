@@ -1,5 +1,5 @@
 [package]
-name = "nidi-core"
+name = "orie-core"
 version.workspace = true
 edition.workspace = true
 

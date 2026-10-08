@@ -19,8 +19,8 @@ flake-parts.lib.mkFlake { inherit inputs; } {
     in
     {
       packages = rec {
-        default = nidi;
-        nidi = pkgs.callPackage ./pkgs/nidi.nix { inherit craneLib; };
+        default = orie;
+        orie = pkgs.callPackage ./pkgs/orie.nix { inherit craneLib; };
       };
 
       devShells.default = pkgs.callPackage ./dev.nix {

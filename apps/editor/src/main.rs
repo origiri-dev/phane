@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use nidi_viewport::{MeshRenderer, VulkanContext};
+use orie_viewport::{MeshRenderer, VulkanContext};
 use origami_panes::edit::DividerDragBaseline;
 use origami_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
 use origami_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
@@ -34,7 +34,7 @@ fn snap_px(v: f32) -> f32 {
 }
 
 fn menus_for(_view_type: &str) -> Vec<MenuBarMenu> {
-    // Nidi has no per-pane menus yet; return empty list.
+    // Orie has no per-pane menus yet; return empty list.
     Vec::new()
 }
 
@@ -61,7 +61,7 @@ fn to_cell(r: &PaneRect) -> PaneCell {
     }
 }
 
-fn create_nidi_tree() -> PaneNode {
+fn create_orie_tree() -> PaneNode {
     PaneNode::Split {
         id: Some(1),
         orientation: "horizontal".into(),
@@ -177,7 +177,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = MainWindow::new()?;
     let cells_model = Rc::new(VecModel::default());
     let pane_state = Rc::new(RefCell::new(PaneState {
-        tree: PaneTree::new(Some(create_nidi_tree())),
+        tree: PaneTree::new(Some(create_orie_tree())),
         viewport: Rect::new(0.0, 0.0, 1280.0, 748.0),
         metrics: LayoutMetrics::default(),
         maximized_leaf_id: None,

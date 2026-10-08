@@ -2820,51 +2820,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
-name = "nidi-core"
-version = "0.1.0"
-dependencies = [
- "bitflags 2.13.2",
- "bytemuck",
- "glam",
- "image",
- "pollster",
- "wgpu",
- "winit",
-]
-
-[[package]]
-name = "nidi-editor"
-version = "0.1.0"
-dependencies = [
- "nidi-viewport",
- "origami",
- "origami-build",
- "origami-icons",
- "origami-panes",
- "origami-viewport",
- "serde_json",
- "slint",
- "slint-build",
- "wgpu",
-]
-
-[[package]]
-name = "nidi-viewport"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ash",
- "glam",
- "image",
- "naga",
- "nidi-core",
- "origami-viewport",
- "wgpu",
- "wgpu-hal",
- "wgpu-types",
-]
-
-[[package]]
 name = "nix"
 version = "0.31.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3353,6 +3308,51 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "orie-core"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "glam",
+ "image",
+ "pollster",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
+name = "orie-editor"
+version = "0.1.0"
+dependencies = [
+ "orie-viewport",
+ "origami",
+ "origami-build",
+ "origami-icons",
+ "origami-panes",
+ "origami-viewport",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "wgpu",
+]
+
+[[package]]
+name = "orie-viewport"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ash",
+ "glam",
+ "image",
+ "naga",
+ "orie-core",
+ "origami-viewport",
+ "wgpu",
+ "wgpu-hal",
+ "wgpu-types",
 ]
 
 [[package]]

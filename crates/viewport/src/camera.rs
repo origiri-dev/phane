@@ -1,4 +1,4 @@
-//! Free-orbit perspective camera, standalone from `nidi_core::Scene` (no
+//! Free-orbit perspective camera, standalone from `orie_core::Scene` (no
 //! `NodeId`, doesn't participate in the Transform hierarchy) -- see
 //! `docs/2026-08-29-review.md` and `.agents/tasks/editor-editing-workflow.md`
 //! for why. Replaces `mesh_render`'s old flat scale+pan "camera".

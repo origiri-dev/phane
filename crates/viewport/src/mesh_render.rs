@@ -5,7 +5,7 @@
 //! open -- so the WGSL source is compiled straight to SPIR-V with `naga`
 //! and the `VkPipeline`/`VkShaderModule` are built directly with `ash`.
 //!
-//! Drives `nidi_core::PbdMesh`'s physics step every frame and re-uploads
+//! Drives `orie_core::PbdMesh`'s physics step every frame and re-uploads
 //! its vertex positions, so the mesh is genuinely simulated, not just
 //! displayed. Every mesh node samples the same texture (see
 //! `crate::texture::Texture`) through one shared descriptor set -- there's
@@ -17,7 +17,7 @@ use crate::texture::Texture;
 use anyhow::{Context, Result};
 use ash::vk;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
-use nidi_core::{Geometry, NodeId, PbdMesh, Scene, Transform};
+use orie_core::{Geometry, NodeId, PbdMesh, Scene, Transform};
 pub use origami_viewport::vulkan::VulkanContext;
 use origami_viewport::vulkan::buffer::{
     GpuBuffer, compile_spirv, create_instance_buffer, destroy_gpu_buffer, find_memory_type_index,
@@ -347,7 +347,7 @@ fn build_grid_lines() -> Vec<(Vec3, Vec3, [f32; 4])> {
 
 /// Flattens a mesh's explicit `faces` (triangle vertex-index triples) into
 /// a GPU index buffer -- topology-agnostic, unlike the old grid-formula
-/// `build_indices` this replaces (see `nidi-core/src/physics.rs`'s
+/// `build_indices` this replaces (see `orie-core/src/physics.rs`'s
 /// `PbdMesh::faces` doc).
 fn indices_from_faces(mesh: &PbdMesh) -> Vec<u16> {
     mesh.faces
@@ -510,7 +510,7 @@ pub struct MeshRenderer {
     /// particle positions).
     vertex_buffers: HashMap<NodeId, DeferredGrowBuffer<Vertex>>,
     /// One index buffer per mesh node -- each node's `PbdMesh` has its own
-    /// explicit `faces` (see `nidi-core`), so topology is no longer
+    /// explicit `faces` (see `orie-core`), so topology is no longer
     /// guaranteed shared across nodes the way the old grid-formula
     /// `build_indices` assumed. Built once per node at creation time (not
     /// rebuilt per-frame like `vertex_buffers`, since nothing mutates a
