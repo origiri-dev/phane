@@ -1,0 +1,8 @@
+[book]
+title = "Orie docs"
+lang = "en"
+dest = "dist"
+
+[build]
+base = "/orie"
+kinds = ["*", "!config", "!index"]
