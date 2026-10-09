@@ -2,7 +2,7 @@
 
 # Orie
 
-Interactive 2D physics and animation editor built with Rust, Slint, and Origami Frameworks.
+Interactive 2D physics and animation editor built with Rust, Slint, and Origiri Frameworks.
 
 ## Overview
 
@@ -10,7 +10,7 @@ Orie (formerly known as Nidi) provides a node-based and scene-graph driven visua
 
 ## Workspace Layout
 
-- `apps/editor` (`orie-editor`) -- Desktop editor application shell built with Slint and Origami Frameworks.
+- `apps/editor` (`orie-editor`) -- Desktop editor application shell built with Slint and Origiri Frameworks.
 - `crates/core` (`orie-core`) -- Core scene graph, simulation state, physics, and asset pipeline.
 - `crates/viewport` (`orie-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
 

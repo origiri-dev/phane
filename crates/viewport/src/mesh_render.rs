@@ -18,8 +18,8 @@ use anyhow::{Context, Result};
 use ash::vk;
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use orie_core::{Geometry, NodeId, PbdMesh, Scene, Transform};
-pub use origami_viewport::vulkan::VulkanContext;
-use origami_viewport::vulkan::buffer::{
+pub use origiri_viewport::vulkan::VulkanContext;
+use origiri_viewport::vulkan::buffer::{
     GpuBuffer, compile_spirv, create_instance_buffer, destroy_gpu_buffer, find_memory_type_index,
     sample_count_flags, write_into_buffer,
 };
@@ -226,7 +226,7 @@ struct GridVertex {
 /// buffers 2-3 frames deep).
 const RETIRE_DELAY_FRAMES: u64 = 4;
 
-/// Like `origami_vulkan_bridge`'s `GrowableInstanceBuffer` (reuse in place
+/// Like `origiri_vulkan_bridge`'s `GrowableInstanceBuffer` (reuse in place
 /// if `data` still fits, else grow), but never blocks and never destroys
 /// its old backing buffer synchronously on growth.
 ///
@@ -389,7 +389,7 @@ fn mesh_to_vertices(
 /// # Safety
 /// `ash_device` must be a valid `VkDevice`, and `memory_properties` must be
 /// the memory properties of the physical device `ash_device` was created
-/// from. Same contract as `origami_vulkan_bridge::vk_buffer::create_instance_buffer`,
+/// from. Same contract as `origiri_vulkan_bridge::vk_buffer::create_instance_buffer`,
 /// just with `INDEX_BUFFER` usage instead of `VERTEX_BUFFER` -- indices are
 /// static for this mesh's lifetime, so this is only ever called once (no
 /// growable/update counterpart needed).
@@ -2322,7 +2322,7 @@ impl MeshRenderer {
             .collect()
     }
 
-    /// Renders to an offscreen wgpu texture using `origami_viewport::vulkan::OffscreenPass`.
+    /// Renders to an offscreen wgpu texture using `origiri_viewport::vulkan::OffscreenPass`.
     ///
     /// # Safety
     /// `device`, `queue`, and `texture` must be backed by Vulkan.
@@ -2339,7 +2339,7 @@ impl MeshRenderer {
         }
 
         let mut pass = unsafe {
-            origami_viewport::vulkan::OffscreenPass::new(self.ctx.clone(), [0.08, 0.08, 0.11, 1.0])?
+            origiri_viewport::vulkan::OffscreenPass::new(self.ctx.clone(), [0.08, 0.08, 0.11, 1.0])?
         };
 
         let mvp = Mat4::IDENTITY.to_cols_array();

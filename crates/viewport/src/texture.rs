@@ -12,7 +12,7 @@
 
 use anyhow::{Context, Result};
 use ash::vk;
-use origami_viewport::vulkan::buffer::{
+use origiri_viewport::vulkan::buffer::{
     GpuBuffer, destroy_gpu_buffer, find_memory_type_index, write_into_buffer,
 };
 

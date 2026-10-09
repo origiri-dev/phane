@@ -10,11 +10,11 @@ path = "src/main.rs"
 [dependencies]
 orie-viewport = { workspace = true }
 
-#= Origami Frameworks
-origami = { workspace = true }
-origami-icons = { workspace = true }
-origami-panes = { workspace = true }
-origami-viewport = { workspace = true }
+#= Origiri Frameworks
+origiri = { workspace = true }
+origiri-icons = { workspace = true }
+origiri-panes = { workspace = true }
+origiri-viewport = { workspace = true }
 
 #= Crates.io
 serde_json = { workspace = true }
@@ -22,5 +22,5 @@ slint = { workspace = true }
 wgpu = { workspace = true }
 
 [build-dependencies]
-origami-build = { workspace = true }
+origiri-build = { workspace = true }
 slint-build = { workspace = true }
