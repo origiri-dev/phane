@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["apps/*", "crates/*"]
+members = [
+  "apps/*",
+  "crates/*"
+]
 default-members = ["apps/editor"]
 
 [workspace.package]
