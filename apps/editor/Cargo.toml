@@ -20,6 +20,7 @@ origiri-viewport = { workspace = true }
 serde_json = { workspace = true }
 slint = { workspace = true }
 wgpu = { workspace = true }
+mimalloc = { workspace = true }
 
 [build-dependencies]
 origiri-build = { workspace = true }
