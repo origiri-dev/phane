@@ -3376,12 +3376,12 @@ dependencies = [
 [[package]]
 name = "origiri"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#25af9494a55282fb6d6f45c48fbe770119b42358"
 
 [[package]]
 name = "origiri-build"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#25af9494a55282fb6d6f45c48fbe770119b42358"
 dependencies = [
  "slint-build",
 ]
@@ -3389,7 +3389,7 @@ dependencies = [
 [[package]]
 name = "origiri-icons"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#25af9494a55282fb6d6f45c48fbe770119b42358"
 dependencies = [
  "flate2",
 ]
@@ -3397,7 +3397,7 @@ dependencies = [
 [[package]]
 name = "origiri-panes"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#25af9494a55282fb6d6f45c48fbe770119b42358"
 dependencies = [
  "serde",
  "serde_json",
@@ -3406,7 +3406,7 @@ dependencies = [
 [[package]]
 name = "origiri-viewport"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#25af9494a55282fb6d6f45c48fbe770119b42358"
 dependencies = [
  "anyhow",
  "ash",

@@ -1,5 +1,5 @@
 import { Tokens } from "@origiri/tokens.slint";
-import { NumberInput, ActionButton, Divider } from "@origiri/widgets.slint";
+import { NumberInput, ActionButton, PropertyRow, PropertySection } from "@origiri/widgets.slint";
 
 export component PropertiesPanel inherits Rectangle {
     in-out property <float> node-x: 0.0;
@@ -21,203 +21,140 @@ export component PropertiesPanel inherits Rectangle {
         padding: Tokens.spacing-medium;
         spacing: Tokens.spacing-large;
 
-        Text {
-            text: "Transform";
-            font-size: Tokens.font-size-large;
-            font-weight: 700;
-            color: Tokens.text-primary;
-        }
+        PropertySection {
+            title: "Transform";
 
-        if !root.has-selection: Text {
-            text: "No node selected";
-            color: Tokens.text-disabled-on-surface;
-            font-size: Tokens.font-size-normal;
-        }
+            if !root.has-selection: Text {
+                text: "No node selected";
+                color: Tokens.text-disabled-on-surface;
+                font-size: Tokens.font-size-normal;
+            }
 
-        if root.has-selection: VerticalLayout {
-            spacing: Tokens.spacing-medium;
-
-            HorizontalLayout {
+            if root.has-selection: VerticalLayout {
                 spacing: Tokens.spacing-medium;
-                alignment: space-between;
 
-                Text {
-                    text: "X";
-                    color: Tokens.text-secondary;
-                    font-size: Tokens.font-size-normal;
-                    vertical-alignment: center;
-                }
+                PropertyRow {
+                    label: "X";
 
-                NumberInput {
-                    minimum: -10;
-                    maximum: 10;
-                    step: 0.05;
-                    decimals: 2;
-                    value: root.node-x;
-                    value-changed(v) => {
-                        root.node-x = v;
-                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    NumberInput {
+                        minimum: -10;
+                        maximum: 10;
+                        step: 0.05;
+                        decimals: 2;
+                        value: root.node-x;
+                        value-changed(v) => {
+                            root.node-x = v;
+                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                        }
                     }
                 }
-            }
 
-            HorizontalLayout {
-                spacing: Tokens.spacing-medium;
-                alignment: space-between;
+                PropertyRow {
+                    label: "Y";
 
-                Text {
-                    text: "Y";
-                    color: Tokens.text-secondary;
-                    font-size: Tokens.font-size-normal;
-                    vertical-alignment: center;
-                }
-
-                NumberInput {
-                    minimum: -10;
-                    maximum: 10;
-                    step: 0.05;
-                    decimals: 2;
-                    value: root.node-y;
-                    value-changed(v) => {
-                        root.node-y = v;
-                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    NumberInput {
+                        minimum: -10;
+                        maximum: 10;
+                        step: 0.05;
+                        decimals: 2;
+                        value: root.node-y;
+                        value-changed(v) => {
+                            root.node-y = v;
+                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                        }
                     }
                 }
-            }
 
-            HorizontalLayout {
-                spacing: Tokens.spacing-medium;
-                alignment: space-between;
+                PropertyRow {
+                    label: "Rotation";
 
-                Text {
-                    text: "Rotation";
-                    color: Tokens.text-secondary;
-                    font-size: Tokens.font-size-normal;
-                    vertical-alignment: center;
-                }
-
-                NumberInput {
-                    minimum: -360;
-                    maximum: 360;
-                    step: 1;
-                    decimals: 1;
-                    suffix: "°";
-                    value: root.node-rotation;
-                    value-changed(v) => {
-                        root.node-rotation = v;
-                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    NumberInput {
+                        minimum: -360;
+                        maximum: 360;
+                        step: 1;
+                        decimals: 1;
+                        suffix: "°";
+                        value: root.node-rotation;
+                        value-changed(v) => {
+                            root.node-rotation = v;
+                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                        }
                     }
                 }
-            }
 
-            HorizontalLayout {
-                spacing: Tokens.spacing-medium;
-                alignment: space-between;
+                PropertyRow {
+                    label: "Scale";
 
-                Text {
-                    text: "Scale";
-                    color: Tokens.text-secondary;
-                    font-size: Tokens.font-size-normal;
-                    vertical-alignment: center;
-                }
-
-                NumberInput {
-                    minimum: 0.1;
-                    maximum: 5;
-                    step: 0.05;
-                    decimals: 2;
-                    value: root.node-scale;
-                    value-changed(v) => {
-                        root.node-scale = v;
-                        root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                    NumberInput {
+                        minimum: 0.1;
+                        maximum: 5;
+                        step: 0.05;
+                        decimals: 2;
+                        value: root.node-scale;
+                        value-changed(v) => {
+                            root.node-scale = v;
+                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
+                        }
                     }
                 }
-            }
 
-            Divider { }
+                PropertySection {
+                    title: "Physics (PBD)";
+                    show-divider: true;
 
-            Text {
-                text: "Physics (PBD)";
-                font-size: Tokens.font-size-large;
-                font-weight: 700;
-                color: Tokens.text-primary;
-            }
+                    PropertyRow {
+                        label: "Damping";
 
-            HorizontalLayout {
-                spacing: Tokens.spacing-medium;
-                alignment: space-between;
+                        NumberInput {
+                            minimum: 0.5;
+                            maximum: 1.0;
+                            step: 0.01;
+                            decimals: 3;
+                            value: root.damping;
+                            value-changed(v) => {
+                                root.damping = v;
+                                root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                            }
+                        }
+                    }
 
-                Text {
-                    text: "Damping";
-                    color: Tokens.text-secondary;
-                    font-size: Tokens.font-size-normal;
-                    vertical-alignment: center;
-                }
+                    PropertyRow {
+                        label: "Anchor";
 
-                NumberInput {
-                    minimum: 0.5;
-                    maximum: 1.0;
-                    step: 0.01;
-                    decimals: 3;
-                    value: root.damping;
-                    value-changed(v) => {
-                        root.damping = v;
-                        root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 2000;
+                            step: 10;
+                            decimals: 1;
+                            value: root.anchor-strength;
+                            value-changed(v) => {
+                                root.anchor-strength = v;
+                                root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Iterations";
+
+                        NumberInput {
+                            minimum: 1;
+                            maximum: 16;
+                            step: 1;
+                            decimals: 0;
+                            value: root.solver-iterations;
+                            value-changed(v) => {
+                                root.solver-iterations = Math.round(v);
+                                root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                            }
+                        }
+                    }
+
+                    ActionButton {
+                        text: "⚡ Pluck Mesh";
+                        clicked => { root.pluck-node(); }
                     }
                 }
-            }
-
-            HorizontalLayout {
-                spacing: Tokens.spacing-medium;
-                alignment: space-between;
-
-                Text {
-                    text: "Anchor";
-                    color: Tokens.text-secondary;
-                    font-size: Tokens.font-size-normal;
-                    vertical-alignment: center;
-                }
-
-                NumberInput {
-                    minimum: 0;
-                    maximum: 2000;
-                    step: 10;
-                    decimals: 1;
-                    value: root.anchor-strength;
-                    value-changed(v) => {
-                        root.anchor-strength = v;
-                        root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
-                    }
-                }
-            }
-
-            HorizontalLayout {
-                spacing: Tokens.spacing-medium;
-                alignment: space-between;
-
-                Text {
-                    text: "Iterations";
-                    color: Tokens.text-secondary;
-                    font-size: Tokens.font-size-normal;
-                    vertical-alignment: center;
-                }
-
-                NumberInput {
-                    minimum: 1;
-                    maximum: 16;
-                    step: 1;
-                    decimals: 0;
-                    value: root.solver-iterations;
-                    value-changed(v) => {
-                        root.solver-iterations = Math.round(v);
-                        root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
-                    }
-                }
-            }
-
-            ActionButton {
-                text: "⚡ Pluck Mesh";
-                clicked => { root.pluck-node(); }
             }
         }
 
