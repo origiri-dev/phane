@@ -39,7 +39,7 @@ All Markdown files (`README.md`, `AGENTS.md`, `CLAUDE.md`) are generated build a
 ## Project overview
 
 Read `docs/2026-08-29-review.md` first (tech stack decisions: wgpu direct, QML+QPainter editor via `cxx-qt`, scene management design, Qt licensing).
-Workspace crates: `crates/core` (`orie-core`: scene graph + physics), `crates/viewport` (`orie-viewport`: Vulkan mesh renderer, ash), `apps/editor` (`orie-editor`: Slint desktop app shell built on Origiri).
+Workspace crates: `crates/core` (`orie-core`: scene graph + physics), `crates/shell-state` (`orie-shell-state`: pure Rust shell state and layout logic), `crates/viewport` (`orie-viewport`: Vulkan mesh renderer, ash), `apps/editor-shell` (`orie-editor-shell`: Slint desktop UI shell), `apps/editor` (`orie-editor`: desktop application binary).
 
 Read `CONTRIBUTING.md` for the contribution workflow, commit conventions, and verification steps.
 

@@ -1,0 +1,90 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { ActionButton, NavigableFrame, ToolBar, Wash } from "@origiri/widgets.slint";
+
+// The scene's nodes as a list: click or arrow keys select, the bar adds and deletes.
+// It sits on its pane's ground (`PaneGrounds`) and paints none of its own.
+export component OutlinerPanel inherits Rectangle {
+    in property <[string]> node-labels: [];
+    in property <int> selected-index: -1;
+    callback add-node();
+    callback delete-node();
+    callback select-node(int);
+
+    VerticalLayout {
+        ToolBar {
+            ActionButton {
+                text: "+ Add";
+                clicked => { root.add-node(); }
+            }
+
+            if root.selected-index >= 0: ActionButton {
+                text: "Delete";
+                clicked => { root.delete-node(); }
+            }
+        }
+
+        list := NavigableFrame {
+            vertical-stretch: 1;
+            accessible-role: AccessibleRole.list;
+            count: root.node-labels.length;
+            current: root.selected-index;
+            orientation: Orientation.vertical;
+            moved(index) => { root.select-node(index); }
+
+            if root.node-labels.length == 0: Text {
+                x: Tokens.spacing-large;
+                y: Tokens.spacing-large;
+                text: "No nodes.";
+                color: Tokens.on(Ground.surface).text-secondary;
+                font-size: Tokens.font-size-normal;
+            }
+
+            Flickable {
+                content-height: rows.preferred-height;
+
+                rows := VerticalLayout {
+                    padding: Tokens.spacing-small;
+                    spacing: 1px; // lint-allow: 1px hairline list item gap
+                    alignment: start;
+
+                    for label[i] in root.node-labels: Wash {
+                        ground: Ground.surface;
+                        selected: i == root.selected-index;
+                        highlighted: touch.has-hover;
+                        accessible-role: list-item;
+                        accessible-label: label;
+                        accessible-item-index: i;
+                        accessible-item-count: root.node-labels.length;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: i == root.selected-index;
+                        accessible-action-default => { root.select-node(i); }
+                        height: Tokens.control-height;
+
+                        touch := TouchArea {
+                            mouse-cursor: pointer;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    list.focus-by-pointer();
+                                }
+                            }
+                            clicked => { root.select-node(i); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Tokens.spacing-medium;
+                            padding-right: Tokens.spacing-medium;
+
+                            Text {
+                                text: label;
+                                color: i == root.selected-index ? Tokens.accent : Tokens.text-primary;
+                                font-size: Tokens.font-size-normal;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

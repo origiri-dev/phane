@@ -10,8 +10,10 @@ Orie (formerly known as Nidi) provides a node-based and scene-graph driven visua
 
 ## Workspace Layout
 
-- `apps/editor` (`orie-editor`) -- Desktop editor application shell built with Slint and Origiri Frameworks.
+- `apps/editor` (`orie-editor`) -- Desktop application binary entrypoint.
+- `apps/editor-shell` (`orie-editor-shell`) -- Slint desktop UI shell built with Origiri Frameworks.
 - `crates/core` (`orie-core`) -- Core scene graph, simulation state, physics, and asset pipeline.
+- `crates/shell-state` (`orie-shell-state`) -- Pure Rust editor shell state and layout management.
 - `crates/viewport` (`orie-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
 
 ## Building and Running

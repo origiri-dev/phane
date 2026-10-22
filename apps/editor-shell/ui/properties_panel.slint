@@ -1,4 +1,4 @@
-import { Tokens } from "@origiri/tokens.slint";
+import { Tokens, Ground } from "@origiri/tokens.slint";
 import { NumberInput, ActionButton, PropertyRow, PropertySection } from "@origiri/widgets.slint";
 
 export component PropertiesPanel inherits Rectangle {
@@ -15,7 +15,7 @@ export component PropertiesPanel inherits Rectangle {
     callback physics-changed(float, float, int);
     callback pluck-node();
 
-    background: Tokens.surface;
+    // Sits on its pane's ground (`PaneGrounds`) and paints none of its own.
 
     VerticalLayout {
         padding: Tokens.spacing-medium;
@@ -26,7 +26,7 @@ export component PropertiesPanel inherits Rectangle {
 
             if !root.has-selection: Text {
                 text: "No node selected";
-                color: Tokens.text-disabled-on-surface;
+                color: Tokens.on(Ground.surface).text-disabled;
                 font-size: Tokens.font-size-normal;
             }
 

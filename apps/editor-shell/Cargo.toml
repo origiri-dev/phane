@@ -1,0 +1,19 @@
+[package]
+name = "orie-editor-shell"
+description = "Slint UI shell for Orie editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[dependencies]
+orie-shell-state = { workspace = true }
+# ---
+origiri = { workspace = true }
+origiri-icons = { workspace = true }
+origiri-panes = { workspace = true }
+slint = { workspace = true }
+
+[build-dependencies]
+origiri-build = { workspace = true }
+slint-build = { workspace = true }

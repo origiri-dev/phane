@@ -1,15 +1,13 @@
-@config(
-  export: {
-    type: commonmark,
-    path: "README.md"
-  }
+::id(doc-readme)
+::export(
+  type: commonmark
+  path: "README.md"
 )
-@meta{
-  id: doc-readme,
+::meta(
   lang: en
-}
+)
 
-${macro.generated_by(self.path)}
+$macro.generated_by(self::path)
 
 =[ Orie ]
 
@@ -21,8 +19,10 @@ Orie (formerly known as Nidi) provides a node-based and scene-graph driven visua
 
 ==[ Workspace Layout ]
 
--| @dir(apps/editor) (`orie-editor`) -- Desktop editor application shell built with Slint and Origiri Frameworks.
+-| @dir(apps/editor) (`orie-editor`) -- Desktop application binary entrypoint.
+-| @dir(apps/editor-shell) (`orie-editor-shell`) -- Slint desktop UI shell built with Origiri Frameworks.
 -| @dir(crates/core) (`orie-core`) -- Core scene graph, simulation state, physics, and asset pipeline.
+-| @dir(crates/shell-state) (`orie-shell-state`) -- Pure Rust editor shell state and layout management.
 -| @dir(crates/viewport) (`orie-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
 
 ==[ Building and Running ]
@@ -37,11 +37,11 @@ Orie (formerly known as Nidi) provides a node-based and scene-graph driven visua
 ===[ Run Editor ]
 
 ```bash
-cargo run -p orie-editor
+`` cargo run -p orie-editor
 ```
 
 ===[ Run Tests ]
 
 ```bash
-cargo test --workspace
+`` cargo test --workspace
 ```

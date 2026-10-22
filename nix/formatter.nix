@@ -1,22 +1,49 @@
-{ pkgs, tomet, ... }:
+{
+  pkgs,
+  tomet,
+  ...
+}:
 {
   projectRootFile = "flake.nix";
   programs = {
-    #= Nix
+    #--- Nix ---
     nixfmt.enable = true;
     statix.enable = true;
     deadnix.enable = true;
-    #= Shell
+    #--- Shell ---
     shfmt.enable = true;
     shellcheck.enable = true;
-
-    #= Main
-    rustfmt.enable = true; # Rust
-    taplo.enable = true; # Toml
+    #--- Rust ---
+    rustfmt.enable = true;
+    taplo = {
+      enable = true;
+      settings = {
+        formatting = {
+          align_entries = true;
+          align_comments = true;
+          reorder_keys = false;
+        };
+        rule = [
+          {
+            keys = [
+              "dependencies"
+              "dev-dependencies"
+              "build-dependencies"
+              "workspace.dependencies"
+            ];
+            formatting = {
+              reorder_keys = true;
+            };
+          }
+        ];
+      };
+    };
   };
+
   settings = {
-    # https://github.com/numtide/treefmt-nix/issues/171
-    global.excludes = [ ];
+    global.excludes = [
+      "*.lock"
+    ];
 
     formatter = {
       tomet = {
@@ -27,6 +54,7 @@
         ];
         includes = [ "*.tmt" ];
       };
+
       slint = {
         command = "${pkgs.slint-lsp}/bin/slint-lsp";
         options = [
@@ -39,6 +67,10 @@
 
     shfmt = {
       includes = [ "*.sh" ];
+    };
+
+    rustfmt = {
+      includes = [ "*.rs" ];
     };
   };
 }

@@ -2,6 +2,16 @@
 default:
     @just --list
 
+#[ Application ]
+
+# Type-check UI shell and state without building Vulkan viewport renderer.
+check-fast:
+    cargo check -p orie-shell-state -p orie-editor-shell
+
+# Run unit tests in shell and state.
+test-fast:
+    cargo test -p orie-shell-state -p orie-editor-shell
+
 #[ Documentation ]
 
 # Generate and update all derived documentation across the workspace.
