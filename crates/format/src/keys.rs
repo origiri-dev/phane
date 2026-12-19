@@ -11,6 +11,10 @@ pub mod prop {
     pub const ID: u32 = 1;
     pub const NAME: u32 = 2;
     pub const PARENT: u32 = 3;
+    /// Editor-only: hidden in the editor viewport.
+    pub const HIDDEN: u32 = 4;
+    /// Editor-only: not selectable in the editor viewport.
+    pub const LOCKED: u32 = 5;
 
     /// A sprite's per-vertex offsets: not stored, only animated (by
     /// `KeyDeform`). In the Sprite's key block.
@@ -42,7 +46,7 @@ impl Backing {
 pub fn backing(key: u32) -> Option<Backing> {
     match key {
         prop::ID | prop::NAME => Some(Backing::String),
-        prop::PARENT => Some(Backing::VarUint),
+        prop::PARENT | prop::HIDDEN | prop::LOCKED => Some(Backing::VarUint),
         _ => REGISTRY.backing.get(&key).copied(),
     }
 }

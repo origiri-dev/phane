@@ -112,9 +112,11 @@ fn schema(input: &DeriveInput) -> syn::Result<Tokens> {
     let mut consts = Vec::new();
     let mut field_defs = Vec::new();
     let mut get_arms = Vec::new();
+    let mut get_json_arms = Vec::new();
     let mut set_arms = Vec::new();
     let mut json_arms = Vec::new();
     let mut group_get = Vec::new();
+    let mut group_get_json = Vec::new();
     let mut group_set = Vec::new();
     let mut group_json = Vec::new();
     let mut group_fields = Vec::new();
@@ -138,6 +140,7 @@ fn schema(input: &DeriveInput) -> syn::Result<Tokens> {
         if a.flatten {
             group_fields.push(quote!(<#ty as crate::schema::Schema>::fields(out);));
             group_get.push(quote!(if let Some(v) = crate::schema::Schema::get(&self.#name, key) { return Some(v); }));
+            group_get_json.push(quote!(if let Some(v) = crate::schema::Schema::get_json(&self.#name, key) { return Some(v); }));
             group_set.push(quote!(if crate::schema::Schema::set(&mut self.#name, key, value)? { return Ok(true); }));
             group_json.push(quote!(if crate::schema::Schema::set_json(&mut self.#name, json_name, json, context)? { return Ok(true); }));
             continue;
@@ -192,6 +195,7 @@ fn schema(input: &DeriveInput) -> syn::Result<Tokens> {
             role: #role,
         });));
         get_arms.push(quote!(#key => Some(crate::schema::FieldValue::to_value(&self.#name)),));
+        get_json_arms.push(quote!(#key => Some(crate::schema::FieldValue::to_json(&self.#name)),));
         set_arms.push(quote!(#key => { self.#name = crate::schema::FieldValue::from_value(value)?; Ok(true) }));
         json_arms.push(quote!(#json_name => { self.#name = #decode; Ok(true) }));
     }
@@ -227,6 +231,17 @@ fn schema(input: &DeriveInput) -> syn::Result<Tokens> {
                     #(#get_arms)*
                     _ => {
                         #(#group_get)*
+                        None
+                    }
+                }
+            }
+
+            fn get_json(&self, key: u32) -> Option<::serde_json::Value> {
+                #[allow(clippy::match_single_binding)]
+                match key {
+                    #(#get_json_arms)*
+                    _ => {
+                        #(#group_get_json)*
                         None
                     }
                 }
@@ -309,6 +324,7 @@ fn schema_enum(input: &DeriveInput) -> syn::Result<Tokens> {
     };
     let mut to_id = Vec::new();
     let mut from_id = Vec::new();
+    let mut to_name = Vec::new();
     let mut from_name = Vec::new();
     let mut names = Vec::new();
     for variant in &data.variants {
@@ -334,6 +350,7 @@ fn schema_enum(input: &DeriveInput) -> syn::Result<Tokens> {
         })?;
         to_id.push(quote!(Self::#v => #id,));
         from_id.push(quote!(#id => Self::#v,));
+        to_name.push(quote!(Self::#v => #name,));
         from_name.push(quote!(Some(#name) => Ok(Self::#v),));
         names.push(name);
     }
@@ -364,6 +381,10 @@ fn schema_enum(input: &DeriveInput) -> syn::Result<Tokens> {
                         "expected one of {}, found {json}", #expected
                     ))),
                 }
+            }
+
+            fn to_json(&self) -> ::serde_json::Value {
+                ::serde_json::Value::String(match self { #(#to_name)* }.to_string())
             }
         }
     })

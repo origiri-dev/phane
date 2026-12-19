@@ -50,7 +50,7 @@ struct Manifest {
     files: Vec<String>,
 }
 
-/// Loads and validates a character directory.
+/// Loads and validates a character directory into a runtime [`Document`].
 pub fn load(root: &Path) -> Result<Document, FormatError> {
     let manifest: Manifest = serde_json::from_value(read_json(&root.join("orie.json"))?)
         .map_err(|e| FormatError::Directory(format!("orie.json: {e}")))?;
@@ -92,6 +92,16 @@ pub fn load(root: &Path) -> Result<Document, FormatError> {
     loader.resolve()?;
     loader.document.validate()?;
     Ok(loader.document)
+}
+
+/// Loads a character directory into an editable [`crate::Project`].
+pub fn load_project(root: &Path) -> Result<crate::Project, FormatError> {
+    crate::Project::load(root)
+}
+
+/// Saves an editable [`crate::Project`] deterministically into `root`.
+pub fn save(project: &crate::Project, root: &Path) -> Result<(), FormatError> {
+    project.save(root)
 }
 
 fn read_json(path: &Path) -> Result<Json, FormatError> {
@@ -143,6 +153,12 @@ impl Loader {
             Some(name) => String::from_json(name).map_err(|e| error(e.to_string()))?,
             None => String::new(),
         };
+        if let Some(hidden) = fields.get("hidden") {
+            bool::from_json(hidden).map_err(|e| error(e.to_string()))?;
+        }
+        if let Some(locked) = fields.get("locked") {
+            bool::from_json(locked).map_err(|e| error(e.to_string()))?;
+        }
         let at = |id: &Option<String>| {
             id.clone()
                 .map_or_else(|| format!("a {type_name}"), |id| format!("`{id}`"))
@@ -151,7 +167,10 @@ impl Loader {
         self.local_pending.clear();
         self.local_pending_properties.clear();
         for (key, value) in fields {
-            if matches!(key.as_str(), "type" | "id" | "name" | "children") {
+            if matches!(
+                key.as_str(),
+                "type" | "id" | "name" | "hidden" | "locked" | "children"
+            ) {
                 continue;
             }
             if !kind

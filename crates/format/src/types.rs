@@ -329,6 +329,9 @@ pub struct Animation {
     pub duration: f32,
     #[schema(key = 141, name = "loop")]
     pub loop_mode: LoopMode,
+    /// Editor timeline display frame rate.
+    #[schema(key = 142, editor, default = 60.0)]
+    pub fps: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Schema)]
@@ -664,6 +667,13 @@ macro_rules! kinds {
             pub fn get(&self, key: u32) -> Option<Value> {
                 match self {
                     $(Self::$ty(o) => o.get(key),)*
+                    Self::Unknown(_) => None,
+                }
+            }
+
+            pub fn get_json(&self, key: u32) -> Option<serde_json::Value> {
+                match self {
+                    $(Self::$ty(o) => o.get_json(key),)*
                     Self::Unknown(_) => None,
                 }
             }

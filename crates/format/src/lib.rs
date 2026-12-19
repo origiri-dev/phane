@@ -12,10 +12,12 @@ pub mod keys;
 pub mod ktx2;
 pub mod model;
 pub mod orie_file;
+pub mod project;
 pub mod schema;
 pub mod types;
 
 pub use model::*;
+pub use project::*;
 pub use types::*;
 
 /// Why a character could not be read or written.

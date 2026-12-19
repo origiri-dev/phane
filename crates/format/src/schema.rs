@@ -62,6 +62,7 @@ pub trait FieldValue: Sized {
     fn to_value(&self) -> Value;
     fn from_value(value: &Value) -> Result<Self, FormatError>;
     fn from_json(json: &serde_json::Value) -> Result<Self, FormatError>;
+    fn to_json(&self) -> serde_json::Value;
 }
 
 /// An object type (or a group of properties embedded in types).
@@ -74,6 +75,8 @@ pub trait Schema: Default {
 
     fn fields(out: &mut Vec<FieldDef>);
     fn get(&self, key: u32) -> Option<Value>;
+    /// Returns a property's directory-JSON representation.
+    fn get_json(&self, key: u32) -> Option<serde_json::Value>;
     /// Sets a property; `Ok(false)` when the type has no such key.
     fn set(&mut self, key: u32, value: &Value) -> Result<bool, FormatError>;
     /// Sets a property from directory JSON; `Ok(false)` when the type has no such name.
@@ -138,6 +141,18 @@ impl FieldValue for f32 {
             .map(|v| v as f32)
             .ok_or_else(|| json_error("a number", json))
     }
+    fn to_json(&self) -> serde_json::Value {
+        // Format at f32 precision (shortest round-trip decimal), avoiding f64 widening artifacts.
+        let v = if *self == 0.0 { 0.0 } else { *self };
+        if !v.is_finite() {
+            return serde_json::Value::Number(serde_json::Number::from(0));
+        }
+        let text = serde_json::to_string(&v).expect("finite f32 formats as JSON number");
+        serde_json::Value::Number(
+            text.parse::<serde_json::Number>()
+                .expect("formatted f32 parses back as JSON number"),
+        )
+    }
 }
 
 impl FieldValue for u32 {
@@ -157,6 +172,9 @@ impl FieldValue for u32 {
         json.as_u64()
             .and_then(|v| u32::try_from(v).ok())
             .ok_or_else(|| json_error("an unsigned integer", json))
+    }
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::Value::Number(serde_json::Number::from(*self))
     }
 }
 
@@ -178,6 +196,9 @@ impl FieldValue for i32 {
             .and_then(|v| i32::try_from(v).ok())
             .ok_or_else(|| json_error("an integer", json))
     }
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::Value::Number(serde_json::Number::from(*self))
+    }
 }
 
 impl FieldValue for bool {
@@ -194,6 +215,9 @@ impl FieldValue for bool {
     fn from_json(json: &serde_json::Value) -> Result<Self, FormatError> {
         json.as_bool()
             .ok_or_else(|| json_error("true or false", json))
+    }
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::Value::Bool(*self)
     }
 }
 
@@ -212,6 +236,9 @@ impl FieldValue for String {
         json.as_str()
             .map(str::to_string)
             .ok_or_else(|| json_error("a string", json))
+    }
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::Value::String(self.clone())
     }
 }
 
