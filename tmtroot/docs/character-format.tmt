@@ -1,0 +1,314 @@
+::id(doc-character-format)
+::meta(
+  lang: en
+)
+
+=[ Orie character format ]
+
+This document records how an orie character is stored and what it is made of: the three forms the data takes, the runtime file layout, the schema, and the catalogue of component types with their properties.
+It is the design record agreed in conversation; code that implements it must follow it, and a change to the format starts here.
+
+==[ What a character is ]
+
+A character is a raster illustration split into parts, deformed by bones and per-vertex offsets, moved by animations that a state machine mixes, shaken by physics, and reacting to the pointer and to its host window.
+All of these are needed at once: part hierarchy, physics sway, authored motion (expressions, blinking, breathing) and reactions (hover, click, look-at, inertia when the host window is dragged).
+
+The object model follows the common ground of 2D character runtimes (Rive, Spine, Live2D): a component graph updated in dependency order, keyed animations mixed with weights, state-machine inputs as the host-facing parameters, and pointer listeners on hit areas.
+Rive's runtime (MIT) was read as a reference, not as a template. Orie differs where Rive is weak for illustrated characters: it has physics, per-vertex offset keys, clip masks and an open, documented format.
+
+==[ Three forms ]
+
+@table[[ Form ][ Written by ][ Read by ][ Contents ]
+[ Directory, no extension ][ The editor            ][ The editor, version control ][ JSON structure, binary arrays, PNG textures, editor-only data, stable IDs ][  ][  ][  ]
+[ `.oriepack`             ][ Packing the directory ][ The editor                  ][ The directory as a zip, for sharing editable sources ][  ][  ][  ]
+[ `.orie` ][ Export from the editor or CLI, one way ][ The runtime only ][ A read-only binary built for loading ]]
+
+- The directory is the source of truth. `.oriepack` is the same tree in one file; packing and unpacking change nothing.
+- `.orie` is compiled, not packed: export drops editor-only data, replaces IDs with indices, bakes derived data (dependency order, inverse bind matrices, triangulation, draw order), validates every reference and range, and lays arrays out for direct GPU upload. The runtime therefore needs no JSON parser and no migration of old editing formats, only bounds checks.
+- Versioning is separate: the directory evolves with the editor, which migrates old directories; `.orie` carries its own version (below).
+
+==[ The directory form ]
+
+```
+`` robot/
+`` ├─ orie.json              manifest: format version, name, author, license, host contract, file list
+`` ├─ rig.json               the component tree: parts, bones, meshes, constraints, physics, hit areas, inputs, events, textures
+`` ├─ animations/
+`` │   ├─ blink.json         one animation per file (key frames stay text)
+`` │   └─ breath.json
+`` ├─ state-machines/
+`` │   └─ main.json          layers, states, transitions
+`` ├─ meshes/
+`` │   └─ head.bin           vertex positions, UVs, triangles, weights, offsets (described by accessors in JSON)
+`` └─ textures/
+``     └─ head.png
+```
+
+- **Split by what is edited independently.** Each animation and state machine is its own file, so two of them can be changed at once without conflicts and a diff stays inside one file. The component tree stays in one file because its parts reference each other heavily.
+- **References use stable IDs.** Every object has a short ID that never changes (for example `k3f9a2`); names are for display only. Renaming or reordering never breaks a reference or produces a noisy diff.
+- **The tree is nested.** In JSON a component lists its children; the runtime file flattens the tree depth-first with parent indices.
+- **Bulk numbers are binary.** Positions, UVs, triangles, weights and vertex offsets live in `.bin` files described by accessors (file, byte offset, count, component type, dimensions), as glTF does. Key frames stay in JSON: they are few, and changes to their timing and values are worth reading in a diff.
+- **Saving is deterministic.** Field order is fixed by the schema and floats are written in their shortest round-trip form, so saving an unchanged character produces no diff.
+- **Unknown fields survive.** The editor keeps fields it does not know and writes them back unchanged.
+
+==[ The runtime file (.orie) ]
+
+```
+`` header      "ORIE", major (varuint), minor (varuint)
+`` chunk table kind, offset, length per chunk; every chunk starts on a 64-byte boundary
+`` META        name, author, license, host contract (inputs and events with their types)
+`` STRC        the structure: table of contents, then the tagged object stream
+`` BUFF        positions, UVs, triangles, weights, offsets, laid out for direct GPU upload
+`` TEXR …      one KTX2 texture per chunk, in the order of the Texture objects
+```
+
+- The whole file can be memory-mapped; every offset and length is bounds-checked before use, because characters are shared between users and must be safe to open.
+- META comes first so a host can list a character's inputs and events without loading the rest (to build a menu, for example).
+- **Compatibility.** A newer minor version loads: unknown objects and properties are skipped. A different major version is rejected.
+
+===[ STRC: tagged object stream ]
+
+- Little endian. `varuint` is LEB128; `int` is a zigzag `varuint`; `f32` is IEEE 754; `string` is a `varuint` length then UTF-8; `color` is a `u32` (RGBA, 8 bits each).
+- **Table of contents:** the property keys used in the file as `varuint`s terminated by 0, then 2 bits per key giving its backing type: 0 `varuint` (also int, bool, enum and references), 1 `string`, 2 `f32`, 3 `u32`. A reader skips any property it does not know by looking up its backing type here.
+- **Objects:** a `varuint` type key, then property pairs (`varuint` property key, value), then a 0 terminator. An unknown type key is read to its terminator and dropped together with its subtree.
+- **References** are indices into the object stream. A parent is always earlier than its children; other references may point forward and are resolved after the stream is read.
+
+===[ TEXR: textures ]
+
+Every texture is a KTX2 file.
+
+- **Default:** RGBA8, sRGB, alpha premultiplied, mipmaps generated, Zstandard supercompression. Lossless, so line art keeps its edges; about the size of the PNG; faster to decode than PNG. Premultiplying at export removes edge fringes in compositing, and the mips keep the character sharp when it is drawn smaller.
+- **Opt-in per texture:** BC7 or UASTC, to save VRAM. The container does not change.
+- The editor keeps separate PNGs per part; packing them into atlases is the exporter's job and does not touch the schema.
+
+==[ The schema ]
+
+There is one schema, and Rust types are its source. Each property declares:
+
+- a **property key**, stable forever and unique across all types;
+- its **value type**;
+- whether it is **runtime** (exported to `.orie`) or **editor-only** (kept in the directory, dropped on export);
+- whether it is **animatable** (a Track may target it).
+
+From that one definition, code generation produces the JSON reader and writer of the directory form, the `.orie` exporter and reader, and a JSON Schema published as the format's specification.
+A reference is written as an ID in JSON and as an index in `.orie`; the schema type is the same.
+
+**Key numbering.** Type keys start at 1 (0 terminates an object). A type with key `t` owns property keys `10t` to `10t+9`, so no two types can collide; keys 1 to 9 belong to the base `Component`. Retired keys are never reused.
+
+**Value types** used below: `f32`, `uint`, `int`, `bool`, `string`, `color`, `enum`, `ref` to a type, and `accessor` (a reference to an Accessor).
+
+==[ Component types ]
+
+===[ Base ]
+
+`Component` (abstract): every object has these.
+
+@table[[ Key ][ Property ][ Type ][ Export ][ Notes ]
+[ 1                       ][ id                    ][ string                      ][ editor ][ Stable ID; replaced by the stream index in `.orie` ][  ][  ]
+[ 2                       ][ name                  ][ string                      ][ runtime ][ Lets hosts and tools find inputs, events, hit areas, animations by name ][  ][  ]
+[ 3                       ][ parent                ][ ref Component               ][ runtime ][ Implicit in JSON nesting ][  ][  ]
+[ 4                       ][ hidden                ][ bool                        ][ editor ][ Hidden in the editor only ][  ][  ]
+[ 5 ][ locked ][ bool ][ editor ][ Not selectable in the editor ]]
+
+===[ Structure ]
+
+@table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ][ Animatable ]
+[ 1                       ][ Character             ][ 10                          ][ width ][ f32 ][ runtime ][ no ]
+[                         ][                       ][ 11                          ][ height ][ f32 ][ runtime ][ no ]
+[                         ][                       ][ 12                          ][ origin_x ][ f32, 0 to 1 ][ runtime ][ no ]
+[                         ][                       ][ 13                          ][ origin_y ][ f32, 0 to 1 ][ runtime ][ no ]
+[ 2                       ][ Node                  ][ 20                          ][ x ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 21                          ][ y ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 22                          ][ rotation ][ f32, radians ][ runtime ][ yes ]
+[                         ][                       ][ 23                          ][ scale_x ][ f32, default 1 ][ runtime ][ yes ]
+[                         ][                       ][ 24                          ][ scale_y ][ f32, default 1 ][ runtime ][ yes ]
+[                         ][                       ][ 25                          ][ opacity ][ f32, default 1 ][ runtime ][ yes ]
+[ 3 ][ Bone, a Node ][ 30 ][ length ][ f32 ][ runtime ][ yes ]]
+
+- `Character` is the root; a file holds exactly one. Nesting characters (Rive's nested artboards) is not part of the format: it complicates the state machine and the host API, and a desktop character does not need it. It can be added later as new types without breaking existing files.
+- A child `Bone` starts at the tip of its parent bone.
+
+===[ Drawing ]
+
+@table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ][ Animatable ]
+[ 4                       ][ Sprite, a Node        ][ 40                          ][ texture ][ ref Texture ][ runtime ][ no ]
+[                         ][                       ][ 41                          ][ draw_order ][ int ][ runtime ][ yes ]
+[                         ][                       ][ 42                          ][ blend_mode ][ enum: normal, add, multiply, screen ][ runtime ][ no ]
+[                         ][                       ][ 43                          ][ positions ][ accessor, f32 x2 ][ runtime ][ no ]
+[                         ][                       ][ 44                          ][ uvs ][ accessor, f32 x2 ][ runtime ][ no ]
+[                         ][                       ][ 45                          ][ triangles ][ accessor, u16 or u32 ][ runtime ][ no ]
+[                         ][                       ][ 49                          ][ vertex_offsets ][ accessor, f32 x2 ][ virtual ][ yes, by KeyDeform only ]
+[ 5                       ][ Accessor              ][ 50                          ][ file ][ string ][ editor ][ no ]
+[                         ][                       ][ 51                          ][ byte_offset ][ uint ][ runtime ][ no ]
+[                         ][                       ][ 52                          ][ count ][ uint ][ runtime ][ no ]
+[                         ][                       ][ 53                          ][ component ][ enum: f32, u32, u16, u8, u8 normalized ][ runtime ][ no ]
+[                         ][                       ][ 54                          ][ dimensions ][ uint, 1 to 4 ][ runtime ][ no ]
+[ 6                       ][ Texture               ][ 60                          ][ source ][ string, path in the directory ][ editor ][ no ]
+[                         ][                       ][ 61                          ][ encoding ][ enum: rgba8, bc7, uastc ][ editor ][ no ]
+[ 7                       ][ ClipMask              ][ 70                          ][ source ][ ref Sprite ][ runtime ][ no ]
+[ ][ ][ 71 ][ invert ][ bool ][ runtime ][ no ]]
+
+- Every `Sprite` has a mesh; an undivided sprite is a single quad.
+- `byte_offset` is relative to the `.bin` file in the directory and to the BUFF chunk in `.orie`; export rewrites it.
+- `vertex_offsets` is not stored on the sprite: it is the target of deform keys (below).
+- A `ClipMask` is a child of the sprite it clips. Several masks clip to their union. Clipping (pupils to the white of the eye, for example) is required for illustrated characters.
+- A `Texture`'s pixels are the TEXR chunk with the same index; `encoding` tells the exporter how to build it.
+
+===[ Deformation ]
+
+@table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ][ Animatable ]
+[ 8                       ][ Skin                  ][ 80                          ][ bone_indices ][ accessor, u8 x4 ][ runtime ][ no ]
+[                         ][                       ][ 81                          ][ weights ][ accessor, u8 normalized x4 ][ runtime ][ no ]
+[ 9                       ][ SkinBone              ][ 90                          ][ bone ][ ref Bone ][ runtime ][ no ]
+[                         ][                       ][ 91 to 96                    ][ inverse_bind xx, xy, yx, yy, tx, ty ][ f32 ][ runtime ][ no ]
+[ 10                      ][ IkConstraint          ][ 100                         ][ target ][ ref Node ][ runtime ][ no ]
+[                         ][                       ][ 101                         ][ bend_positive ][ bool ][ runtime ][ yes ]
+[                         ][                       ][ 102                         ][ strength ][ f32, 0 to 1 ][ runtime ][ yes ]
+[                         ][                       ][ 103                         ][ chain_length ][ uint ][ runtime ][ no ]
+[ 11                      ][ TransformConstraint   ][ 110                         ][ source ][ ref Node ][ runtime ][ no ]
+[                         ][                       ][ 111                         ][ components ][ uint flags: translate, rotate, scale ][ runtime ][ no ]
+[                         ][                       ][ 112                         ][ strength ][ f32, 0 to 1 ][ runtime ][ yes ]
+[ ][ ][ 113 ][ space ][ enum: world, local ][ runtime ][ no ]]
+
+- A `Skin` is a child of a sprite; its `SkinBone` children list the bones, and each vertex blends up to four of them by the weights.
+- An `IkConstraint` sits on the end bone of a chain of `chain_length` bones. A `TransformConstraint` sits on the node it moves.
+
+===[ Physics ]
+
+Orie's own; Rive has none.
+
+@table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ][ Animatable ]
+[ 12                      ][ SoftBody              ][ 120                         ][ pin_weights ][ accessor, f32 per vertex, 0 to 1 ][ runtime ][ no ]
+[                         ][                       ][ 121                         ][ stiffness ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 122                         ][ damping ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 123                         ][ iterations ][ uint ][ runtime ][ no ]
+[                         ][                       ][ 124                         ][ anchor_stiffness ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 125                         ][ gravity_scale ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 126                         ][ inertia_scale ][ f32 ][ runtime ][ yes ]
+[ 13                      ][ BoneDynamics          ][ 130                         ][ chain_length ][ uint ][ runtime ][ no ]
+[                         ][                       ][ 131                         ][ stiffness ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 132                         ][ damping ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 133                         ][ gravity_scale ][ f32 ][ runtime ][ yes ]
+[                         ][                       ][ 134                         ][ inertia_scale ][ f32 ][ runtime ][ yes ]
+[ ][ ][ 135 ][ angle_limit ][ f32, radians ][ runtime ][ no ]]
+
+- `SoftBody` is position-based dynamics on a sprite's mesh (the current `PbdMesh`, grown up): cheeks, cloth. Each vertex is pulled back to the shape the earlier stages produced, as strongly as its pin weight times `anchor_stiffness`.
+- `BoneDynamics` sits on the first bone of a chain and swings the chain with springs: hair strands, tails (Spine 4.2's physics constraints play the same role).
+- `inertia_scale` is how strongly the host's motion (the window being dragged) shakes it. Host motion is a runtime input, not a component.
+
+===[ Animation ]
+
+@table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ]
+[ 14                      ][ Animation             ][ 140                         ][ duration ][ f32, seconds ][ runtime ][  ]
+[                         ][                       ][ 141                         ][ loop ][ enum: once, loop, ping_pong ][ runtime ][  ]
+[                         ][                       ][ 142                         ][ fps ][ f32 ][ editor ][  ]
+[ 15                      ][ Track                 ][ 150                         ][ target ][ ref Component ][ runtime ][  ]
+[                         ][                       ][ 151                         ][ property ][ uint, an animatable property key ][ runtime ][  ]
+[ 16                      ][ KeyFrame, abstract    ][ 160                         ][ time ][ f32, seconds ][ runtime ][  ]
+[                         ][                       ][ 161                         ][ interpolation ][ enum: hold, linear, bezier ][ runtime ][  ]
+[                         ][                       ][ 162 to 165                  ][ bezier x1, y1, x2, y2 ][ f32 ][ runtime ][  ]
+[ 17                      ][ KeyFloat              ][ 170                         ][ value ][ f32 ][ runtime ][  ]
+[ 18                      ][ KeyInt                ][ 180                         ][ value ][ int ][ runtime ][  ]
+[ 19                      ][ KeyBool               ][ 190                         ][ value ][ bool ][ runtime ][  ]
+[ 20                      ][ KeyColor              ][ 200                         ][ value ][ color ][ runtime ][  ]
+[ 21                      ][ KeyDeform             ][ 210                         ][ offsets ][ accessor, f32 x2 per vertex ][ runtime ][  ]
+[ 22 ][ KeyEvent ][ 220 ][ event ][ ref Event ][ runtime ]]
+
+- An `Animation` is a child of the character and lives in its own file in the directory form; its `Track`s and key frames are its children.
+- `KeyDeform` keys a whole array of vertex offsets and interpolates between arrays (blend shapes): mouths, expressions. Rive keys each vertex coordinate separately instead.
+- Offsets are applied in the mesh's own space before skinning.
+- **Expressions are not a type.** An expression is an animation holding a single pose, played on an additive layer.
+
+===[ Inputs and state machines ]
+
+@table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ]
+[ 23                      ][ InputNumber           ][ 230                         ][ default ][ f32 ][ runtime ][  ]
+[                         ][                       ][ 231                         ][ min ][ f32 ][ runtime ][  ]
+[                         ][                       ][ 232                         ][ max ][ f32 ][ runtime ][  ]
+[ 24                      ][ InputBool             ][ 240                         ][ default ][ bool ][ runtime ][  ]
+[ 25                      ][ InputTrigger          ][                             ][ none ][  ][  ][  ]
+[ 26                      ][ StateMachine          ][                             ][ none ][  ][  ][  ]
+[ 27                      ][ Layer                 ][ 270                         ][ blend ][ enum: override, additive ][ runtime ][  ]
+[                         ][                       ][ 271                         ][ weight ][ f32, 0 to 1 ][ runtime ][  ]
+[                         ][                       ][ 272                         ][ entry ][ ref state ][ runtime ][  ]
+[ 28                      ][ AnimationState        ][ 280                         ][ animation ][ ref Animation ][ runtime ][  ]
+[                         ][                       ][ 281                         ][ speed ][ f32, default 1 ][ runtime ][  ]
+[ 29                      ][ Blend1D               ][ 290                         ][ input ][ ref InputNumber ][ runtime ][  ]
+[ 30                      ][ BlendPoint1D          ][ 300                         ][ animation ][ ref Animation ][ runtime ][  ]
+[                         ][                       ][ 301                         ][ value ][ f32 ][ runtime ][  ]
+[ 31                      ][ Blend2D               ][ 310                         ][ input_x ][ ref InputNumber ][ runtime ][  ]
+[                         ][                       ][ 311                         ][ input_y ][ ref InputNumber ][ runtime ][  ]
+[ 32                      ][ BlendPoint2D          ][ 320                         ][ animation ][ ref Animation ][ runtime ][  ]
+[                         ][                       ][ 321                         ][ x ][ f32 ][ runtime ][  ]
+[                         ][                       ][ 322                         ][ y ][ f32 ][ runtime ][  ]
+[ 33                      ][ DirectBlend           ][                             ][ none ][  ][  ][  ]
+[ 34                      ][ DirectEntry           ][ 340                         ][ animation ][ ref Animation ][ runtime ][  ]
+[                         ][                       ][ 341                         ][ weight_input ][ ref InputNumber ][ runtime ][  ]
+[ 35                      ][ Transition            ][ 350                         ][ to ][ ref state ][ runtime ][  ]
+[                         ][                       ][ 351                         ][ duration ][ f32, seconds of crossfade ][ runtime ][  ]
+[                         ][                       ][ 352                         ][ exit_time ][ f32, fraction of the state, negative for none ][ runtime ][  ]
+[                         ][                       ][ 353                         ][ delay_min ][ f32, seconds ][ runtime ][  ]
+[                         ][                       ][ 354                         ][ delay_max ][ f32, seconds ][ runtime ][  ]
+[ 36                      ][ Condition             ][ 360                         ][ input ][ ref input ][ runtime ][  ]
+[                         ][                       ][ 361                         ][ op ][ enum: eq, ne, lt, le, gt, ge, triggered ][ runtime ][  ]
+[ ][ ][ 362 ][ value ][ f32 ][ runtime ]]
+
+- **Inputs are the host contract.** They are children of the character, not of a state machine, because the host, the listeners and the pointer follower all address them; export copies their names and types into META.
+- A character may have several state machines; the host picks one, the first by default.
+- Layers stack: blinking, breathing, expressions and gaze each run on their own layer. An additive layer adds its pose on top of the layers before it.
+- A `Blend1D` mixes its points' animations by one number input; a `Blend2D` by two, blending the nearest points by direction (gaze: `look_x`, `look_y`). It plays the role of Rive's joystick. A `DirectBlend` weighs each entry's animation by its own input.
+- A `Transition` is a child of its source state; one that is a child of a layer can leave any state. It fires when all its conditions hold and, if set, the exit time has passed; it then waits a random time between `delay_min` and `delay_max` (blinking every few seconds at irregular intervals is a transition back to itself with such a delay).
+
+===[ Reactions ]
+
+@table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ]
+[ 37                      ][ HitArea               ][ 370                         ][ shape ][ enum: polygon, mesh ][ runtime ][  ]
+[                         ][                       ][ 371                         ][ polygon ][ accessor, f32 x2 ][ runtime ][  ]
+[                         ][                       ][ 372                         ][ mesh ][ ref Sprite ][ runtime ][  ]
+[ 38                      ][ Listener              ][ 380                         ][ event ][ enum: enter, exit, down, up, click ][ runtime ][  ]
+[ 39                      ][ SetInput              ][ 390                         ][ input ][ ref input ][ runtime ][  ]
+[                         ][                       ][ 391                         ][ value ][ f32, 0 or 1 for a bool ][ runtime ][  ]
+[ 40                      ][ FireTrigger           ][ 400                         ][ input ][ ref InputTrigger ][ runtime ][  ]
+[ 41                      ][ EmitEvent             ][ 410                         ][ event ][ ref Event ][ runtime ][  ]
+[ 42                      ][ PointerFollow         ][ 420                         ][ origin ][ ref Node ][ runtime ][  ]
+[                         ][                       ][ 421                         ][ input_x ][ ref InputNumber ][ runtime ][  ]
+[                         ][                       ][ 422                         ][ input_y ][ ref InputNumber ][ runtime ][  ]
+[                         ][                       ][ 423                         ][ range_x ][ f32, distance for full deflection ][ runtime ][  ]
+[                         ][                       ][ 424                         ][ range_y ][ f32 ][ runtime ][  ]
+[                         ][                       ][ 425                         ][ smoothing ][ f32, seconds ][ runtime ][  ]
+[                         ][                       ][ 426                         ][ active ][ enum: always, hover, pressed ][ runtime ][  ]
+[ 43 ][ Event ][ 430 ][ payload ][ string ][ runtime ]]
+
+- A `HitArea` is a child of the node it moves with ("head", "body"). Its `Listener` children react to pointer events; their children are the actions (`SetInput`, `FireTrigger`, `EmitEvent`).
+- `PointerFollow` turns the pointer position, relative to `origin`, into two number inputs, clamped by the ranges and smoothed: the gaze follows the mouse, together with a `Blend2D`.
+- `Event`s are children of the character; they reach the host from `KeyEvent`s and `EmitEvent`s.
+
+==[ One frame ]
+
+```
+`` pointer events   → listeners, PointerFollow   → inputs
+`` advance(dt)      → state machines: transitions, random delays, layer mixing → animated properties
+`` update           → transforms → constraints (IK, transform) → BoneDynamics → world transforms
+``                  → vertex offsets → skin → SoftBody → draw order
+`` draw             → sprites by draw order, clip masks
+```
+
+Each stage works from what the stage before produced: physics shakes the shape that animation, constraints and skinning made, which is why `SoftBody` comes last and why both physics types take their rest pose from the frame, not from the file.
+Components keep dirty flags and the update runs in a dependency order sorted once at load (baked into `.orie`), visiting only what changed.
+
+==[ Host API ]
+
+What a host (chlo, the editor's preview) does with a character, independent of how it is drawn:
+
+```
+`` let file = orie::File::load(bytes)?;          // validates everything once
+`` let mut character = file.instantiate()?;      // per-instance state; many instances share one file
+`` character.number("look_x")?.set(0.3);
+`` character.trigger("wave")?.fire();
+`` character.pointer_move(position);             // also pointer_down / pointer_up / pointer_exit
+`` character.host_acceleration(acceleration);    // the host window's motion, felt by physics
+`` character.advance(dt);
+`` for event in character.drain_events() { … }
+```
+
+Drawing is the runtime renderer's job and is the next design topic.
