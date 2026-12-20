@@ -1,0 +1,25 @@
+{
+  "author": "orie make-face",
+  "files": [
+    "animations/breath.json",
+    "animations/blink.json",
+    "animations/eyes-open.json",
+    "animations/smile.json",
+    "animations/neutral.json",
+    "animations/jump.json",
+    "animations/rest.json",
+    "animations/gaze-center.json",
+    "animations/gaze-left.json",
+    "animations/gaze-right.json",
+    "animations/gaze-up.json",
+    "animations/gaze-down.json",
+    "animations/lean-left.json",
+    "animations/lean-center.json",
+    "animations/lean-right.json",
+    "state-machines/main.json"
+  ],
+  "format": 1,
+  "license": "CC0-1.0",
+  "name": "Face",
+  "rig": "rig.json"
+}

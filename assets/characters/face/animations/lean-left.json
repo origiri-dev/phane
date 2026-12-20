@@ -1,0 +1,21 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "time": 0.0,
+          "type": "KeyFloat",
+          "value": -0.30000001192092896
+        }
+      ],
+      "property": "rotation",
+      "target": "head",
+      "type": "Track"
+    }
+  ],
+  "duration": 0.0,
+  "id": "lean-left",
+  "loop": "once",
+  "name": "lean-left",
+  "type": "Animation"
+}

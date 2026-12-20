@@ -1,0 +1,73 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "bezier_x1": 0.42,
+          "bezier_x2": 0.58,
+          "bezier_y1": 0.0,
+          "bezier_y2": 1.0,
+          "interpolation": "bezier",
+          "time": 0.0,
+          "type": "KeyFloat",
+          "value": 1.0
+        },
+        {
+          "bezier_x1": 0.42,
+          "bezier_x2": 0.58,
+          "bezier_y1": 0.0,
+          "bezier_y2": 1.0,
+          "interpolation": "bezier",
+          "time": 1.600000023841858,
+          "type": "KeyFloat",
+          "value": 1.0299999713897705
+        },
+        {
+          "time": 3.200000047683716,
+          "type": "KeyFloat",
+          "value": 1.0
+        }
+      ],
+      "property": "scale_y",
+      "target": "body",
+      "type": "Track"
+    },
+    {
+      "children": [
+        {
+          "bezier_x1": 0.42,
+          "bezier_x2": 0.58,
+          "bezier_y1": 0.0,
+          "bezier_y2": 1.0,
+          "interpolation": "bezier",
+          "time": 0.0,
+          "type": "KeyFloat",
+          "value": 1.0
+        },
+        {
+          "bezier_x1": 0.42,
+          "bezier_x2": 0.58,
+          "bezier_y1": 0.0,
+          "bezier_y2": 1.0,
+          "interpolation": "bezier",
+          "time": 1.600000023841858,
+          "type": "KeyFloat",
+          "value": 0.9900000095367432
+        },
+        {
+          "time": 3.200000047683716,
+          "type": "KeyFloat",
+          "value": 1.0
+        }
+      ],
+      "property": "scale_x",
+      "target": "body",
+      "type": "Track"
+    }
+  ],
+  "duration": 3.2,
+  "id": "breath",
+  "loop": "loop",
+  "name": "breath",
+  "type": "Animation"
+}

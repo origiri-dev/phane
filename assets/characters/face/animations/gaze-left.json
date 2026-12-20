@@ -1,0 +1,33 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "time": 0.0,
+          "type": "KeyFloat",
+          "value": -10.0
+        }
+      ],
+      "property": "x",
+      "target": "pupils",
+      "type": "Track"
+    },
+    {
+      "children": [
+        {
+          "time": 0.0,
+          "type": "KeyFloat",
+          "value": 0.0
+        }
+      ],
+      "property": "y",
+      "target": "pupils",
+      "type": "Track"
+    }
+  ],
+  "duration": 0.0,
+  "id": "gaze-left",
+  "loop": "once",
+  "name": "gaze-left",
+  "type": "Animation"
+}

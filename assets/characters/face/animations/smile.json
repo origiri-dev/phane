@@ -1,0 +1,27 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "offsets": {
+            "byte_offset": 2164,
+            "component": "f32",
+            "count": 10,
+            "dimensions": 2,
+            "file": "meshes/face.bin"
+          },
+          "time": 0.0,
+          "type": "KeyDeform"
+        }
+      ],
+      "property": "vertex_offsets",
+      "target": "mouth",
+      "type": "Track"
+    }
+  ],
+  "duration": 0.0,
+  "id": "smile",
+  "loop": "once",
+  "name": "smile",
+  "type": "Animation"
+}

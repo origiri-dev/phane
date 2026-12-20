@@ -1,0 +1,72 @@
+{
+  "children": [
+    {
+      "id": "robot-texture",
+      "name": "robot",
+      "source": "textures/robot.png",
+      "type": "Texture"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "anchor_stiffness": 14.0,
+              "damping": 0.985,
+              "gravity_scale": 0.0,
+              "inertia_scale": 1.0,
+              "iterations": 6,
+              "name": "sway",
+              "pin_weights": {
+                "byte_offset": 1008,
+                "component": "f32",
+                "count": 63,
+                "dimensions": 1,
+                "file": "meshes/body.bin"
+              },
+              "stiffness": 0.6,
+              "type": "SoftBody"
+            }
+          ],
+          "id": "body",
+          "name": "body",
+          "positions": {
+            "byte_offset": 0,
+            "component": "f32",
+            "count": 63,
+            "dimensions": 2,
+            "file": "meshes/body.bin"
+          },
+          "texture": "robot-texture",
+          "triangles": {
+            "byte_offset": 1260,
+            "component": "u16",
+            "count": 288,
+            "dimensions": 1,
+            "file": "meshes/body.bin"
+          },
+          "type": "Sprite",
+          "uvs": {
+            "byte_offset": 504,
+            "component": "f32",
+            "count": 63,
+            "dimensions": 2,
+            "file": "meshes/body.bin"
+          }
+        }
+      ],
+      "id": "root",
+      "name": "root",
+      "type": "Node",
+      "x": 128.0,
+      "y": 304.0
+    }
+  ],
+  "height": 320.0,
+  "id": "character",
+  "name": "robot",
+  "origin_x": 0.5,
+  "origin_y": 1.0,
+  "type": "Character",
+  "width": 256.0
+}

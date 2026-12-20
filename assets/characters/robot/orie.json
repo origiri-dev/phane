@@ -1,0 +1,11 @@
+{
+  "author": "Kenney (kenney.nl), rigged by orie make-sample",
+  "files": [
+    "animations/breath.json",
+    "state-machines/main.json"
+  ],
+  "format": 1,
+  "license": "CC0-1.0",
+  "name": "Robot",
+  "rig": "rig.json"
+}

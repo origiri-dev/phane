@@ -1,0 +1,226 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "animation": "breath",
+          "children": [],
+          "id": "breathing",
+          "name": "breathing",
+          "type": "AnimationState"
+        }
+      ],
+      "entry": "breathing",
+      "id": "body-layer",
+      "name": "body",
+      "type": "Layer"
+    },
+    {
+      "children": [
+        {
+          "animation": "eyes-open",
+          "children": [
+            {
+              "delay_max": 5.0,
+              "delay_min": 2.0,
+              "to": "closing",
+              "type": "Transition"
+            }
+          ],
+          "id": "open",
+          "name": "open",
+          "type": "AnimationState"
+        },
+        {
+          "animation": "blink",
+          "children": [
+            {
+              "exit_time": 1.0,
+              "to": "open",
+              "type": "Transition"
+            }
+          ],
+          "id": "closing",
+          "name": "closing",
+          "type": "AnimationState"
+        }
+      ],
+      "entry": "open",
+      "id": "blink-layer",
+      "name": "blink",
+      "type": "Layer"
+    },
+    {
+      "children": [
+        {
+          "animation": "neutral",
+          "children": [
+            {
+              "children": [
+                {
+                  "input": "input-happy",
+                  "op": "eq",
+                  "type": "Condition",
+                  "value": 1.0
+                }
+              ],
+              "duration": 0.2,
+              "to": "happy-state",
+              "type": "Transition"
+            }
+          ],
+          "id": "neutral-state",
+          "name": "neutral-state",
+          "type": "AnimationState"
+        },
+        {
+          "animation": "smile",
+          "children": [
+            {
+              "children": [
+                {
+                  "input": "input-happy",
+                  "op": "eq",
+                  "type": "Condition",
+                  "value": 0.0
+                }
+              ],
+              "duration": 0.2,
+              "to": "neutral-state",
+              "type": "Transition"
+            }
+          ],
+          "id": "happy-state",
+          "name": "happy-state",
+          "type": "AnimationState"
+        }
+      ],
+      "entry": "neutral-state",
+      "id": "mood-layer",
+      "name": "mood",
+      "type": "Layer"
+    },
+    {
+      "children": [
+        {
+          "animation": "rest",
+          "children": [
+            {
+              "children": [
+                {
+                  "input": "input-jump",
+                  "op": "triggered",
+                  "type": "Condition",
+                  "value": 0.0
+                }
+              ],
+              "to": "jumping",
+              "type": "Transition"
+            }
+          ],
+          "id": "resting",
+          "name": "resting",
+          "type": "AnimationState"
+        },
+        {
+          "animation": "jump",
+          "children": [
+            {
+              "exit_time": 1.0,
+              "to": "resting",
+              "type": "Transition"
+            }
+          ],
+          "id": "jumping",
+          "name": "jumping",
+          "type": "AnimationState"
+        }
+      ],
+      "entry": "resting",
+      "id": "action-layer",
+      "name": "action",
+      "type": "Layer"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "animation": "lean-left",
+              "type": "BlendPoint1D",
+              "value": -1.0
+            },
+            {
+              "animation": "lean-center",
+              "type": "BlendPoint1D",
+              "value": 0.0
+            },
+            {
+              "animation": "lean-right",
+              "type": "BlendPoint1D",
+              "value": 1.0
+            }
+          ],
+          "id": "leaning",
+          "input": "input-lean",
+          "name": "leaning",
+          "type": "Blend1D"
+        }
+      ],
+      "entry": "leaning",
+      "id": "lean-layer",
+      "name": "lean",
+      "type": "Layer"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "animation": "gaze-center",
+              "type": "BlendPoint2D",
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "animation": "gaze-left",
+              "type": "BlendPoint2D",
+              "x": -1.0,
+              "y": 0.0
+            },
+            {
+              "animation": "gaze-right",
+              "type": "BlendPoint2D",
+              "x": 1.0,
+              "y": 0.0
+            },
+            {
+              "animation": "gaze-up",
+              "type": "BlendPoint2D",
+              "x": 0.0,
+              "y": -1.0
+            },
+            {
+              "animation": "gaze-down",
+              "type": "BlendPoint2D",
+              "x": 0.0,
+              "y": 1.0
+            }
+          ],
+          "id": "looking",
+          "input_x": "input-look_x",
+          "input_y": "input-look_y",
+          "name": "looking",
+          "type": "Blend2D"
+        }
+      ],
+      "entry": "looking",
+      "id": "gaze-layer",
+      "name": "gaze",
+      "type": "Layer"
+    }
+  ],
+  "id": "main",
+  "name": "main",
+  "type": "StateMachine"
+}

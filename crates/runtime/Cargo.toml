@@ -1,0 +1,8 @@
+[package]
+name = "orie-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+orie-format = { workspace = true }
+glam = { workspace = true }

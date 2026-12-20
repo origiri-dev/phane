@@ -1,0 +1,21 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "animation": "breath",
+          "id": "idle",
+          "name": "idle",
+          "type": "AnimationState"
+        }
+      ],
+      "entry": "idle",
+      "id": "base",
+      "name": "base",
+      "type": "Layer"
+    }
+  ],
+  "id": "main",
+  "name": "main",
+  "type": "StateMachine"
+}

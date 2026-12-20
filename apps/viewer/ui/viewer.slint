@@ -1,0 +1,164 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { ActionButton, SectionLabel, Slider, ToggleButton } from "@origiri/widgets.slint";
+
+// One input of the character's contract, as the panel shows it.
+export struct InputRow {
+    name: string,
+    kind: string, // "bool" | "trigger" | "number"
+    value: float,
+    minimum: float,
+    maximum: float,
+}
+
+export component ViewerWindow inherits Window {
+    title: "orie viewer";
+    preferred-width: 960px;
+    preferred-height: 640px;
+    background: Tokens.window-background;
+
+    in property <image> character;
+    in property <string> character-name;
+    in property <[InputRow]> inputs;
+    in property <[string]> events;
+    // Where the character was dragged to, from the center of the stage.
+    in-out property <length> offset-x;
+    in-out property <length> offset-y;
+
+    callback set-bool(string, bool);
+    callback fire(string);
+    callback set-number(string, float);
+    callback dragged(length, length);
+    // Pointer over the stage (position and stage size); a press the character
+    // does not take (nothing hit there) drags the character instead.
+    callback pointer-down(length, length, length, length) -> bool;
+    callback pointer-up(length, length, length, length);
+    callback pointer-move(length, length, length, length);
+    callback pointer-exit();
+
+    HorizontalLayout {
+        stage := Rectangle {
+            horizontal-stretch: 1;
+            background: Tokens.background;
+            clip: true;
+
+            Image {
+                width: parent.width * 0.85;
+                height: parent.height * 0.85;
+                x: (parent.width - self.width) / 2 + root.offset-x;
+                y: (parent.height - self.height) / 2 + root.offset-y;
+                source: root.character;
+                image-fit: contain;
+            }
+
+            // Press on the character's hit areas to interact; press elsewhere
+            // to drag the character around (its soft bodies feel the motion).
+            touch := TouchArea {
+                property <bool> dragging;
+                property <length> start-x;
+                property <length> start-y;
+                property <length> base-x;
+                property <length> base-y;
+                mouse-cursor: self.dragging ? grabbing : default;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                        if (!root.pointer-down(self.mouse-x, self.mouse-y, stage.width, stage.height)) {
+                            self.dragging = true;
+                            self.start-x = self.mouse-x;
+                            self.start-y = self.mouse-y;
+                            self.base-x = root.offset-x;
+                            self.base-y = root.offset-y;
+                        }
+                    } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                        if (self.dragging) {
+                            self.dragging = false;
+                        } else {
+                            root.pointer-up(self.mouse-x, self.mouse-y, stage.width, stage.height);
+                        }
+                    }
+                }
+                // Hover moves come through the position, not pointer-event.
+                changed mouse-x => {
+                    self.moved-to();
+                }
+                changed mouse-y => {
+                    self.moved-to();
+                }
+                function moved-to() {
+                    if (self.dragging) {
+                        root.offset-x = self.base-x + self.mouse-x - self.start-x;
+                        root.offset-y = self.base-y + self.mouse-y - self.start-y;
+                        root.dragged(root.offset-x, root.offset-y);
+                    } else {
+                        root.pointer-move(self.mouse-x, self.mouse-y, stage.width, stage.height);
+                    }
+                }
+                changed has-hover => {
+                    if (!self.has-hover) {
+                        root.pointer-exit();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: 280px;
+            background: Tokens.layer;
+
+            VerticalLayout {
+                padding: Tokens.spacing-large;
+                spacing: Tokens.spacing-medium;
+                alignment: start;
+
+                SectionLabel {
+                    text: root.character-name;
+                }
+
+                for row in root.inputs: VerticalLayout {
+                    if row.kind == "bool": ToggleButton {
+                        text: row.name;
+                        checked: row.value > 0.5;
+                        toggled(on) => {
+                            root.set-bool(row.name, on);
+                        }
+                    }
+                    if row.kind == "trigger": ActionButton {
+                        text: row.name;
+                        clicked => {
+                            root.fire(row.name);
+                        }
+                    }
+                    if row.kind == "number": Slider {
+                        ground: Ground.surface;
+                        label: row.name;
+                        minimum: row.minimum;
+                        maximum: row.maximum;
+                        value: row.value;
+                        value-changed(v) => {
+                            root.set-number(row.name, v);
+                        }
+                    }
+                }
+
+                ActionButton {
+                    text: "Reset position";
+                    clicked => {
+                        root.offset-x = 0;
+                        root.offset-y = 0;
+                        root.dragged(0, 0);
+                    }
+                }
+
+                SectionLabel {
+                    text: "Events";
+                    secondary: true;
+                }
+
+                for event in root.events: Text {
+                    text: event;
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-small;
+                }
+            }
+        }
+    }
+}

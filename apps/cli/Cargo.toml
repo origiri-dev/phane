@@ -1,0 +1,14 @@
+[package]
+name = "orie-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "orie"
+path = "src/main.rs"
+
+[dependencies]
+orie-format = { workspace = true }
+anyhow = { workspace = true }
+image = { workspace = true }
+serde_json = { workspace = true }

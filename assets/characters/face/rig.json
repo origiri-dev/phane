@@ -1,0 +1,424 @@
+{
+  "children": [
+    {
+      "id": "body-texture",
+      "source": "textures/body.png",
+      "type": "Texture"
+    },
+    {
+      "id": "white-texture",
+      "source": "textures/white.png",
+      "type": "Texture"
+    },
+    {
+      "id": "pupil-texture",
+      "source": "textures/pupil.png",
+      "type": "Texture"
+    },
+    {
+      "id": "mouth-texture",
+      "source": "textures/mouth.png",
+      "type": "Texture"
+    },
+    {
+      "id": "input-happy",
+      "name": "happy",
+      "type": "InputBool"
+    },
+    {
+      "id": "input-jump",
+      "name": "jump",
+      "type": "InputTrigger"
+    },
+    {
+      "id": "input-look_x",
+      "max": 1.0,
+      "min": -1.0,
+      "name": "look_x",
+      "type": "InputNumber"
+    },
+    {
+      "id": "input-look_y",
+      "max": 1.0,
+      "min": -1.0,
+      "name": "look_y",
+      "type": "InputNumber"
+    },
+    {
+      "id": "input-lean",
+      "max": 1.0,
+      "min": -1.0,
+      "name": "lean",
+      "type": "InputNumber"
+    },
+    {
+      "id": "landed",
+      "name": "landed",
+      "type": "Event"
+    },
+    {
+      "id": "poked",
+      "name": "poked",
+      "type": "Event"
+    },
+    {
+      "active": "always",
+      "input_x": "input-look_x",
+      "input_y": "input-look_y",
+      "name": "gaze",
+      "origin": "eyes",
+      "range_x": 150.0,
+      "range_y": 150.0,
+      "smoothing": 0.12,
+      "type": "PointerFollow"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "bone_indices": {
+                    "byte_offset": 1772,
+                    "component": "u8",
+                    "count": 49,
+                    "dimensions": 4,
+                    "file": "meshes/face.bin"
+                  },
+                  "children": [
+                    {
+                      "bone": "hip",
+                      "type": "SkinBone"
+                    },
+                    {
+                      "bone": "head",
+                      "type": "SkinBone"
+                    }
+                  ],
+                  "type": "Skin",
+                  "weights": {
+                    "byte_offset": 1968,
+                    "component": "u8_normalized",
+                    "count": 49,
+                    "dimensions": 4,
+                    "file": "meshes/face.bin"
+                  }
+                },
+                {
+                  "anchor_stiffness": 18.0,
+                  "damping": 0.98,
+                  "inertia_scale": 1.0,
+                  "iterations": 6,
+                  "name": "wobble",
+                  "pin_weights": {
+                    "byte_offset": 1216,
+                    "component": "f32",
+                    "count": 49,
+                    "dimensions": 1,
+                    "file": "meshes/face.bin"
+                  },
+                  "stiffness": 0.7,
+                  "type": "SoftBody"
+                }
+              ],
+              "draw_order": 0,
+              "id": "body",
+              "name": "body",
+              "positions": {
+                "byte_offset": 0,
+                "component": "f32",
+                "count": 49,
+                "dimensions": 2,
+                "file": "meshes/face.bin"
+              },
+              "texture": "body-texture",
+              "triangles": {
+                "byte_offset": 784,
+                "component": "u16",
+                "count": 216,
+                "dimensions": 1,
+                "file": "meshes/face.bin"
+              },
+              "type": "Sprite",
+              "uvs": {
+                "byte_offset": 392,
+                "component": "f32",
+                "count": 49,
+                "dimensions": 2,
+                "file": "meshes/face.bin"
+              },
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "children": [
+                {
+                  "children": [
+                    {
+                      "children": [
+                        {
+                          "draw_order": 1,
+                          "id": "white_l",
+                          "name": "white_l",
+                          "positions": {
+                            "byte_offset": 1412,
+                            "component": "f32",
+                            "count": 4,
+                            "dimensions": 2,
+                            "file": "meshes/face.bin"
+                          },
+                          "texture": "white-texture",
+                          "triangles": {
+                            "byte_offset": 1476,
+                            "component": "u16",
+                            "count": 6,
+                            "dimensions": 1,
+                            "file": "meshes/face.bin"
+                          },
+                          "type": "Sprite",
+                          "uvs": {
+                            "byte_offset": 1444,
+                            "component": "f32",
+                            "count": 4,
+                            "dimensions": 2,
+                            "file": "meshes/face.bin"
+                          },
+                          "x": -30.0,
+                          "y": 0.0
+                        },
+                        {
+                          "draw_order": 1,
+                          "id": "white_r",
+                          "name": "white_r",
+                          "positions": {
+                            "byte_offset": 1412,
+                            "component": "f32",
+                            "count": 4,
+                            "dimensions": 2,
+                            "file": "meshes/face.bin"
+                          },
+                          "texture": "white-texture",
+                          "triangles": {
+                            "byte_offset": 1476,
+                            "component": "u16",
+                            "count": 6,
+                            "dimensions": 1,
+                            "file": "meshes/face.bin"
+                          },
+                          "type": "Sprite",
+                          "uvs": {
+                            "byte_offset": 1444,
+                            "component": "f32",
+                            "count": 4,
+                            "dimensions": 2,
+                            "file": "meshes/face.bin"
+                          },
+                          "x": 30.0,
+                          "y": 0.0
+                        },
+                        {
+                          "children": [
+                            {
+                              "children": [
+                                {
+                                  "source": "white_l",
+                                  "type": "ClipMask"
+                                }
+                              ],
+                              "draw_order": 2,
+                              "id": "pupil_l",
+                              "name": "pupil_l",
+                              "positions": {
+                                "byte_offset": 1488,
+                                "component": "f32",
+                                "count": 4,
+                                "dimensions": 2,
+                                "file": "meshes/face.bin"
+                              },
+                              "texture": "pupil-texture",
+                              "triangles": {
+                                "byte_offset": 1552,
+                                "component": "u16",
+                                "count": 6,
+                                "dimensions": 1,
+                                "file": "meshes/face.bin"
+                              },
+                              "type": "Sprite",
+                              "uvs": {
+                                "byte_offset": 1520,
+                                "component": "f32",
+                                "count": 4,
+                                "dimensions": 2,
+                                "file": "meshes/face.bin"
+                              },
+                              "x": -30.0,
+                              "y": 0.0
+                            },
+                            {
+                              "children": [
+                                {
+                                  "source": "white_r",
+                                  "type": "ClipMask"
+                                }
+                              ],
+                              "draw_order": 2,
+                              "id": "pupil_r",
+                              "name": "pupil_r",
+                              "positions": {
+                                "byte_offset": 1488,
+                                "component": "f32",
+                                "count": 4,
+                                "dimensions": 2,
+                                "file": "meshes/face.bin"
+                              },
+                              "texture": "pupil-texture",
+                              "triangles": {
+                                "byte_offset": 1552,
+                                "component": "u16",
+                                "count": 6,
+                                "dimensions": 1,
+                                "file": "meshes/face.bin"
+                              },
+                              "type": "Sprite",
+                              "uvs": {
+                                "byte_offset": 1520,
+                                "component": "f32",
+                                "count": 4,
+                                "dimensions": 2,
+                                "file": "meshes/face.bin"
+                              },
+                              "x": 30.0,
+                              "y": 0.0
+                            }
+                          ],
+                          "id": "pupils",
+                          "name": "pupils",
+                          "type": "Node"
+                        }
+                      ],
+                      "id": "eyes",
+                      "name": "eyes",
+                      "type": "Node",
+                      "y": -20.0
+                    },
+                    {
+                      "draw_order": 1,
+                      "id": "mouth",
+                      "name": "mouth",
+                      "positions": {
+                        "byte_offset": 1564,
+                        "component": "f32",
+                        "count": 10,
+                        "dimensions": 2,
+                        "file": "meshes/face.bin"
+                      },
+                      "texture": "mouth-texture",
+                      "triangles": {
+                        "byte_offset": 1724,
+                        "component": "u16",
+                        "count": 24,
+                        "dimensions": 1,
+                        "file": "meshes/face.bin"
+                      },
+                      "type": "Sprite",
+                      "uvs": {
+                        "byte_offset": 1644,
+                        "component": "f32",
+                        "count": 10,
+                        "dimensions": 2,
+                        "file": "meshes/face.bin"
+                      },
+                      "x": 0.0,
+                      "y": 25.0
+                    },
+                    {
+                      "children": [
+                        {
+                          "children": [
+                            {
+                              "input": "input-happy",
+                              "type": "SetInput",
+                              "value": 1.0
+                            }
+                          ],
+                          "event": "enter",
+                          "type": "Listener"
+                        },
+                        {
+                          "children": [
+                            {
+                              "input": "input-happy",
+                              "type": "SetInput",
+                              "value": 0.0
+                            }
+                          ],
+                          "event": "exit",
+                          "type": "Listener"
+                        },
+                        {
+                          "children": [
+                            {
+                              "event": "poked",
+                              "type": "EmitEvent"
+                            }
+                          ],
+                          "event": "down",
+                          "type": "Listener"
+                        },
+                        {
+                          "children": [
+                            {
+                              "input": "input-jump",
+                              "type": "FireTrigger"
+                            }
+                          ],
+                          "event": "click",
+                          "type": "Listener"
+                        }
+                      ],
+                      "name": "face",
+                      "polygon": {
+                        "byte_offset": 2244,
+                        "component": "f32",
+                        "count": 24,
+                        "dimensions": 2,
+                        "file": "meshes/face.bin"
+                      },
+                      "shape": "polygon",
+                      "type": "HitArea"
+                    }
+                  ],
+                  "id": "head",
+                  "length": 80.0,
+                  "name": "head",
+                  "type": "Bone",
+                  "y": -80.0
+                }
+              ],
+              "id": "hip",
+              "length": 80.0,
+              "name": "hip",
+              "type": "Bone"
+            }
+          ],
+          "id": "torso",
+          "name": "torso",
+          "type": "Node"
+        }
+      ],
+      "id": "root",
+      "name": "root",
+      "type": "Node",
+      "x": 110.0,
+      "y": 250.0
+    }
+  ],
+  "height": 260.0,
+  "id": "character",
+  "name": "face",
+  "origin_x": 0.5,
+  "origin_y": 1.0,
+  "type": "Character",
+  "width": 220.0
+}

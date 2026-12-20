@@ -1,0 +1,17 @@
+[package]
+name = "orie-viewer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+orie-format = { workspace = true }
+orie-render-wgpu = { workspace = true }
+orie-runtime = { workspace = true }
+origiri-viewport = { workspace = true }
+anyhow = { workspace = true }
+glam = { workspace = true }
+slint = { workspace = true }
+
+[build-dependencies]
+origiri-build = { workspace = true }
+slint-build = { workspace = true }

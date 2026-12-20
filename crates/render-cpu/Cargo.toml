@@ -1,0 +1,12 @@
+[package]
+name = "orie-render-cpu"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+orie-runtime = { workspace = true }
+glam = { workspace = true }
+
+[dev-dependencies]
+orie-format = { workspace = true }
+image = { workspace = true }

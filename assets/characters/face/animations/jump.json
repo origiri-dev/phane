@@ -1,0 +1,51 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "bezier_x1": 0.2,
+          "bezier_x2": 0.4,
+          "bezier_y1": 0.8,
+          "bezier_y2": 1.0,
+          "interpolation": "bezier",
+          "time": 0.0,
+          "type": "KeyFloat",
+          "value": 0.0
+        },
+        {
+          "bezier_x1": 0.6,
+          "bezier_x2": 0.8,
+          "bezier_y1": 0.0,
+          "bezier_y2": 0.2,
+          "interpolation": "bezier",
+          "time": 0.30000001192092896,
+          "type": "KeyFloat",
+          "value": -40.0
+        },
+        {
+          "time": 0.6000000238418579,
+          "type": "KeyFloat",
+          "value": 0.0
+        }
+      ],
+      "property": "y",
+      "target": "torso",
+      "type": "Track"
+    },
+    {
+      "children": [
+        {
+          "event": "landed",
+          "time": 0.6,
+          "type": "KeyEvent"
+        }
+      ],
+      "type": "EventTrack"
+    }
+  ],
+  "duration": 0.6000000238418579,
+  "id": "jump",
+  "loop": "once",
+  "name": "jump",
+  "type": "Animation"
+}

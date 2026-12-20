@@ -1,9 +1,16 @@
 [workspace]
 resolver = "3"
 members = [
+  "apps/cli",
   "apps/editor",
   "apps/editor-shell",
+  "apps/viewer",
   "crates/core",
+  "crates/format",
+  "crates/render-cpu",
+  "crates/render-wgpu",
+  "crates/runtime",
+  "crates/schema-derive",
   "crates/shell-state",
   "crates/viewport",
 ]
@@ -17,6 +24,11 @@ rust-version = "1.95"
 [workspace.dependencies]
 orie-core = { path = "crates/core" }
 orie-editor-shell = { path = "apps/editor-shell" }
+orie-format = { path = "crates/format" }
+orie-render-cpu = { path = "crates/render-cpu" }
+orie-render-wgpu = { path = "crates/render-wgpu" }
+orie-runtime = { path = "crates/runtime" }
+orie-schema-derive = { path = "crates/schema-derive" }
 orie-shell-state = { path = "crates/shell-state" }
 orie-viewport = { path = "crates/viewport" }
 # --- Origiri ---
@@ -29,9 +41,12 @@ origiri-viewport = { git = "https://github.com/kakusika/origiri-frameworks.git" 
 anyhow = "1"
 ash = "0.38"
 bitflags = "2"
+bytemuck = "1"
 glam = "0.33"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+pollster = "0.4"
 naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
 slint = { version = "1.19", default-features = false, features = [
   "backend-winit-wayland",
@@ -44,6 +59,8 @@ slint-build = "1.19"
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 wgpu-hal = { version = "30", features = ["vulkan"] }
 wgpu-types = "30"
+thiserror = "2"
+zstd = "0.13"
 mimalloc = { version = "0.1", default-features = false }
 
 [profile.dev.package."*"]

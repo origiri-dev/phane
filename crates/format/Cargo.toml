@@ -1,0 +1,13 @@
+[package]
+name = "orie-format"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+glam = { workspace = true }
+image = { workspace = true }
+orie-schema-derive = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zstd = { workspace = true }
