@@ -62,6 +62,7 @@ wgpu-types = "30"
 thiserror = "2"
 zstd = "0.13"
 mimalloc = { version = "0.1", default-features = false }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [profile.dev.package."*"]
 opt-level = 3

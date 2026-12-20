@@ -1,165 +1,460 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { NumberInput, ActionButton, PropertyRow, PropertySection } from "@origiri/widgets.slint";
+import {
+    ActionButton,
+    CheckBox,
+    NumberInput,
+    PropertyRow,
+    PropertySection,
+    SectionLabel,
+    Slider,
+    TextField,
+    ToggleButton,
+} from "@origiri/widgets.slint";
+
+export struct InputRow {
+    name: string,
+    kind: string, // "bool" | "trigger" | "number"
+    value: float,
+    minimum: float,
+    maximum: float,
+}
 
 export component PropertiesPanel inherits Rectangle {
+    in property <bool> preview-mode: false;
+
+    // Selection identity
+    in property <bool> has-selection: false;
+    in property <string> selected-type: "";
+    in property <string> selected-id: "";
+    in-out property <string> selected-name: "";
+    in-out property <bool> selected-hidden: false;
+    in-out property <bool> selected-locked: false;
+
+    // Character canvas
+    in property <bool> has-character: false;
+    in-out property <float> canvas-width: 512.0;
+    in-out property <float> canvas-height: 512.0;
+    in-out property <float> origin-x: 0.5;
+    in-out property <float> origin-y: 1.0;
+
+    // Node transform
+    in property <bool> has-transform: false;
     in-out property <float> node-x: 0.0;
     in-out property <float> node-y: 0.0;
     in-out property <float> node-rotation: 0.0;
-    in-out property <float> node-scale: 1.0;
-    in-out property <float> damping: 0.96;
-    in-out property <float> anchor-strength: 220.0;
-    in-out property <int> solver-iterations: 4;
-    in property <bool> has-selection: false;
+    in-out property <float> node-scale-x: 1.0;
+    in-out property <float> node-scale-y: 1.0;
+    in-out property <float> node-opacity: 1.0;
 
-    callback transform-changed(float, float, float, float);
-    callback physics-changed(float, float, int);
-    callback pluck-node();
+    // Sprite
+    in property <bool> has-sprite: false;
+    in-out property <float> draw-order: 0.0;
+
+    // SoftBody
+    in property <bool> has-soft-body: false;
+    in-out property <float> sb-stiffness: 1.0;
+    in-out property <float> sb-damping: 0.98;
+    in-out property <float> sb-iterations: 4.0;
+    in-out property <float> sb-anchor-stiffness: 20.0;
+    in-out property <float> sb-gravity-scale: 0.0;
+    in-out property <float> sb-inertia-scale: 1.0;
+
+    // Preview controls
+    in property <[InputRow]> preview-inputs: [];
+    in property <[string]> preview-events: [];
+
+    callback name-changed(string);
+    callback flags-changed(bool, bool);
+    callback canvas-changed(float, float, float, float);
+    callback transform-changed(float, float, float, float, float, float);
+    callback draw-order-changed(int);
+    callback soft-body-changed(float, float, int, float, float, float);
+
+    callback preview-set-bool(string, bool);
+    callback preview-fire(string);
+    callback preview-set-number(string, float);
+    callback preview-reset-drag();
 
     // Sits on its pane's ground (`PaneGrounds`) and paints none of its own.
+    Flickable {
+        width: 100%;
+        height: 100%;
+        content-height: body.preferred-height;
 
-    VerticalLayout {
-        padding: Tokens.spacing-medium;
-        spacing: Tokens.spacing-large;
+        body := VerticalLayout {
+            padding: Tokens.spacing-medium;
+            spacing: Tokens.spacing-large;
+            alignment: start;
 
-        PropertySection {
-            title: "Transform";
+            if root.preview-mode: VerticalLayout {
+                spacing: Tokens.spacing-medium;
 
-            if !root.has-selection: Text {
-                text: "No node selected";
+                SectionLabel {
+                    text: "Preview Inputs";
+                }
+
+                if root.preview-inputs.length == 0: Text {
+                    text: "No host inputs defined on this character.";
+                    color: Tokens.on(Ground.surface).text-secondary;
+                    font-size: Tokens.font-size-normal;
+                }
+
+                for row in root.preview-inputs: VerticalLayout {
+                    if row.kind == "bool": ToggleButton {
+                        text: row.name;
+                        checked: row.value > 0.5;
+                        toggled(on) => { root.preview-set-bool(row.name, on); }
+                    }
+                    if row.kind == "trigger": ActionButton {
+                        text: row.name;
+                        clicked => { root.preview-fire(row.name); }
+                    }
+                    if row.kind == "number": Slider {
+                        ground: Ground.surface;
+                        label: row.name;
+                        minimum: row.minimum;
+                        maximum: row.maximum;
+                        value: row.value;
+                        value-changed(v) => { root.preview-set-number(row.name, v); }
+                    }
+                }
+
+                ActionButton {
+                    text: "Reset Drag Offset";
+                    clicked => { root.preview-reset-drag(); }
+                }
+
+                SectionLabel {
+                    text: "Events";
+                    secondary: true;
+                }
+
+                if root.preview-events.length == 0: Text {
+                    text: "No events fired yet.";
+                    color: Tokens.on(Ground.surface).text-disabled;
+                    font-size: Tokens.font-size-small;
+                }
+
+                for ev in root.preview-events: Text {
+                    text: ev;
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-small;
+                }
+            }
+
+            if !root.preview-mode && !root.has-selection: Text {
+                text: "No component selected";
                 color: Tokens.on(Ground.surface).text-disabled;
                 font-size: Tokens.font-size-normal;
             }
 
-            if root.has-selection: VerticalLayout {
-                spacing: Tokens.spacing-medium;
-
-                PropertyRow {
-                    label: "X";
-
-                    NumberInput {
-                        minimum: -10;
-                        maximum: 10;
-                        step: 0.05;
-                        decimals: 2;
-                        value: root.node-x;
-                        value-changed(v) => {
-                            root.node-x = v;
-                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
-                        }
-                    }
-                }
-
-                PropertyRow {
-                    label: "Y";
-
-                    NumberInput {
-                        minimum: -10;
-                        maximum: 10;
-                        step: 0.05;
-                        decimals: 2;
-                        value: root.node-y;
-                        value-changed(v) => {
-                            root.node-y = v;
-                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
-                        }
-                    }
-                }
-
-                PropertyRow {
-                    label: "Rotation";
-
-                    NumberInput {
-                        minimum: -360;
-                        maximum: 360;
-                        step: 1;
-                        decimals: 1;
-                        suffix: "°";
-                        value: root.node-rotation;
-                        value-changed(v) => {
-                            root.node-rotation = v;
-                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
-                        }
-                    }
-                }
-
-                PropertyRow {
-                    label: "Scale";
-
-                    NumberInput {
-                        minimum: 0.1;
-                        maximum: 5;
-                        step: 0.05;
-                        decimals: 2;
-                        value: root.node-scale;
-                        value-changed(v) => {
-                            root.node-scale = v;
-                            root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale);
-                        }
-                    }
-                }
+            if !root.preview-mode && root.has-selection: VerticalLayout {
+                spacing: Tokens.spacing-large;
 
                 PropertySection {
-                    title: "Physics (PBD)";
+                    title: root.selected-type;
+
+                    PropertyRow {
+                        label: "Name";
+
+                        TextField {
+                            text <=> root.selected-name;
+                            placeholder-text: "(unnamed)";
+                            accepted => { root.name-changed(root.selected-name); }
+                        }
+                    }
+
+                    if root.selected-id != "": PropertyRow {
+                        label: "ID";
+
+                        Text {
+                            text: root.selected-id;
+                            color: Tokens.on(Ground.surface).text-secondary;
+                            font-size: Tokens.font-size-small;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-medium;
+
+                        CheckBox {
+                            text: "Hidden";
+                            checked <=> root.selected-hidden;
+                            toggled(v) => { root.flags-changed(v, root.selected-locked); }
+                        }
+
+                        CheckBox {
+                            text: "Locked";
+                            checked <=> root.selected-locked;
+                            toggled(v) => { root.flags-changed(root.selected-hidden, v); }
+                        }
+                    }
+                }
+
+                if root.has-character: PropertySection {
+                    title: "Canvas";
                     show-divider: true;
 
                     PropertyRow {
-                        label: "Damping";
+                        label: "Width";
+                        NumberInput {
+                            minimum: 16;
+                            maximum: 8192;
+                            step: 8;
+                            decimals: 0;
+                            suffix: "px";
+                            value <=> root.canvas-width;
+                            value-changed => {
+                                root.canvas-changed(root.canvas-width, root.canvas-height, root.origin-x, root.origin-y);
+                            }
+                        }
+                    }
 
+                    PropertyRow {
+                        label: "Height";
+                        NumberInput {
+                            minimum: 16;
+                            maximum: 8192;
+                            step: 8;
+                            decimals: 0;
+                            suffix: "px";
+                            value <=> root.canvas-height;
+                            value-changed => {
+                                root.canvas-changed(root.canvas-width, root.canvas-height, root.origin-x, root.origin-y);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Origin X";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 1;
+                            step: 0.05;
+                            decimals: 2;
+                            value <=> root.origin-x;
+                            value-changed => {
+                                root.canvas-changed(root.canvas-width, root.canvas-height, root.origin-x, root.origin-y);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Origin Y";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 1;
+                            step: 0.05;
+                            decimals: 2;
+                            value <=> root.origin-y;
+                            value-changed => {
+                                root.canvas-changed(root.canvas-width, root.canvas-height, root.origin-x, root.origin-y);
+                            }
+                        }
+                    }
+                }
+
+                if root.has-transform: PropertySection {
+                    title: "Transform";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "X";
+                        NumberInput {
+                            minimum: -10000;
+                            maximum: 10000;
+                            step: 1;
+                            decimals: 1;
+                            suffix: "px";
+                            value <=> root.node-x;
+                            value-changed => {
+                                root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale-x, root.node-scale-y, root.node-opacity);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Y";
+                        NumberInput {
+                            minimum: -10000;
+                            maximum: 10000;
+                            step: 1;
+                            decimals: 1;
+                            suffix: "px";
+                            value <=> root.node-y;
+                            value-changed => {
+                                root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale-x, root.node-scale-y, root.node-opacity);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Rotation";
+                        NumberInput {
+                            minimum: -360;
+                            maximum: 360;
+                            step: 1;
+                            decimals: 1;
+                            suffix: "°";
+                            value <=> root.node-rotation;
+                            value-changed => {
+                                root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale-x, root.node-scale-y, root.node-opacity);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Scale X";
+                        NumberInput {
+                            minimum: -10;
+                            maximum: 10;
+                            step: 0.05;
+                            decimals: 2;
+                            value <=> root.node-scale-x;
+                            value-changed => {
+                                root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale-x, root.node-scale-y, root.node-opacity);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Scale Y";
+                        NumberInput {
+                            minimum: -10;
+                            maximum: 10;
+                            step: 0.05;
+                            decimals: 2;
+                            value <=> root.node-scale-y;
+                            value-changed => {
+                                root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale-x, root.node-scale-y, root.node-opacity);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Opacity";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 1;
+                            step: 0.05;
+                            decimals: 2;
+                            value <=> root.node-opacity;
+                            value-changed => {
+                                root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale-x, root.node-scale-y, root.node-opacity);
+                            }
+                        }
+                    }
+                }
+
+                if root.has-sprite: PropertySection {
+                    title: "Sprite";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "Draw Order";
+                        NumberInput {
+                            minimum: -10000;
+                            maximum: 10000;
+                            step: 1;
+                            decimals: 0;
+                            value <=> root.draw-order;
+                            value-changed => {
+                                root.draw-order-changed(Math.round(root.draw-order));
+                            }
+                        }
+                    }
+                }
+
+                if root.has-soft-body: PropertySection {
+                    title: "SoftBody";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "Stiffness";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 1;
+                            step: 0.05;
+                            decimals: 2;
+                            value <=> root.sb-stiffness;
+                            value-changed => {
+                                root.soft-body-changed(root.sb-stiffness, root.sb-damping, Math.round(root.sb-iterations), root.sb-anchor-stiffness, root.sb-gravity-scale, root.sb-inertia-scale);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Damping";
                         NumberInput {
                             minimum: 0.5;
-                            maximum: 1.0;
-                            step: 0.01;
+                            maximum: 1;
+                            step: 0.005;
                             decimals: 3;
-                            value: root.damping;
-                            value-changed(v) => {
-                                root.damping = v;
-                                root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                            value <=> root.sb-damping;
+                            value-changed => {
+                                root.soft-body-changed(root.sb-stiffness, root.sb-damping, Math.round(root.sb-iterations), root.sb-anchor-stiffness, root.sb-gravity-scale, root.sb-inertia-scale);
                             }
                         }
                     }
 
                     PropertyRow {
                         label: "Anchor";
-
                         NumberInput {
                             minimum: 0;
-                            maximum: 2000;
-                            step: 10;
+                            maximum: 200;
+                            step: 1;
                             decimals: 1;
-                            value: root.anchor-strength;
-                            value-changed(v) => {
-                                root.anchor-strength = v;
-                                root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                            value <=> root.sb-anchor-stiffness;
+                            value-changed => {
+                                root.soft-body-changed(root.sb-stiffness, root.sb-damping, Math.round(root.sb-iterations), root.sb-anchor-stiffness, root.sb-gravity-scale, root.sb-inertia-scale);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Gravity";
+                        NumberInput {
+                            minimum: -5;
+                            maximum: 5;
+                            step: 0.1;
+                            decimals: 2;
+                            value <=> root.sb-gravity-scale;
+                            value-changed => {
+                                root.soft-body-changed(root.sb-stiffness, root.sb-damping, Math.round(root.sb-iterations), root.sb-anchor-stiffness, root.sb-gravity-scale, root.sb-inertia-scale);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Inertia";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 5;
+                            step: 0.1;
+                            decimals: 2;
+                            value <=> root.sb-inertia-scale;
+                            value-changed => {
+                                root.soft-body-changed(root.sb-stiffness, root.sb-damping, Math.round(root.sb-iterations), root.sb-anchor-stiffness, root.sb-gravity-scale, root.sb-inertia-scale);
                             }
                         }
                     }
 
                     PropertyRow {
                         label: "Iterations";
-
                         NumberInput {
                             minimum: 1;
-                            maximum: 16;
+                            maximum: 64;
                             step: 1;
                             decimals: 0;
-                            value: root.solver-iterations;
-                            value-changed(v) => {
-                                root.solver-iterations = Math.round(v);
-                                root.physics-changed(root.damping, root.anchor-strength, root.solver-iterations);
+                            value <=> root.sb-iterations;
+                            value-changed => {
+                                root.soft-body-changed(root.sb-stiffness, root.sb-damping, Math.round(root.sb-iterations), root.sb-anchor-stiffness, root.sb-gravity-scale, root.sb-inertia-scale);
                             }
                         }
                     }
-
-                    ActionButton {
-                        text: "⚡ Pluck Mesh";
-                        clicked => { root.pluck-node(); }
-                    }
                 }
             }
-        }
-
-        Rectangle {
-            vertical-stretch: 1;
         }
     }
 }

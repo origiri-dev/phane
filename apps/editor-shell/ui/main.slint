@@ -1,43 +1,82 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { ToggleButton, ToolBar, PaneHost, PaneGrounds, PaneCell } from "@origiri/widgets.slint";
-import { OutlinerPanel } from "outliner_panel.slint";
-import { PropertiesPanel } from "properties_panel.slint";
+import {
+    ActionButton,
+    ButtonEmphasis,
+    PaneCell,
+    PaneGrounds,
+    PaneHost,
+    StatusBar,
+    ToggleButton,
+    ToolBar,
+    ToolBarSeparator,
+} from "@origiri/widgets.slint";
+import { OutlinerItem, OutlinerPanel } from "outliner_panel.slint";
+import { InputRow, PropertiesPanel } from "properties_panel.slint";
 
-export { PaneCell }
+export { PaneCell, OutlinerItem, InputRow }
+
 export component MainWindow inherits Window {
-    title: "Orie Editor";
+    in property <string> window-title: "Orie Editor";
+    title: root.window-title;
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 720px;
     min-height: 480px;
     background: Tokens.window-background;
 
-    // Viewport image and state
+    // Viewport image & mode
     in-out property <image> viewport-image;
-    in-out property <bool> edit-mode: false;
-    in-out property <bool> add-vertex-mode: false;
+    in-out property <bool> preview-mode: false;
+    in-out property <bool> can-undo: false;
+    in-out property <bool> can-redo: false;
+    in-out property <bool> dirty: false;
 
-    // Box select overlay
-    in-out property <bool> box-select-active: false;
-    in-out property <length> box-select-x: 0px;
-    in-out property <length> box-select-y: 0px;
-    in-out property <length> box-select-w: 0px;
-    in-out property <length> box-select-h: 0px;
+    // Status bar
+    in property <string> status-text: "Ready";
+    in property <string> status-type: "normal";
+    in property <string> status-center: "Edit";
+    in property <string> status-right: "100%";
 
     // Outliner & Selection
-    in-out property <[string]> node-labels: [];
+    in-out property <[OutlinerItem]> outliner-items: [];
     in-out property <int> selected-node-index: -1;
+    in-out property <bool> can-delete-selected: false;
 
-    // Transform
+    // Properties inspector
+    in-out property <string> selected-type: "";
+    in-out property <string> selected-id: "";
+    in-out property <string> selected-name: "";
+    in-out property <bool> selected-hidden: false;
+    in-out property <bool> selected-locked: false;
+
+    in-out property <bool> has-character: false;
+    in-out property <float> canvas-width: 512.0;
+    in-out property <float> canvas-height: 512.0;
+    in-out property <float> origin-x: 0.5;
+    in-out property <float> origin-y: 1.0;
+
+    in-out property <bool> has-transform: false;
     in-out property <float> node-x: 0.0;
     in-out property <float> node-y: 0.0;
     in-out property <float> node-rotation: 0.0;
-    in-out property <float> node-scale: 1.0;
+    in-out property <float> node-scale-x: 1.0;
+    in-out property <float> node-scale-y: 1.0;
+    in-out property <float> node-opacity: 1.0;
 
-    // Physics
-    in-out property <float> damping: 0.96;
-    in-out property <float> anchor-strength: 220.0;
-    in-out property <int> solver-iterations: 4;
+    in-out property <bool> has-sprite: false;
+    in-out property <float> draw-order: 0.0;
+
+    in-out property <bool> has-soft-body: false;
+    in-out property <float> sb-stiffness: 1.0;
+    in-out property <float> sb-damping: 0.98;
+    in-out property <float> sb-iterations: 4.0;
+    in-out property <float> sb-anchor-stiffness: 20.0;
+    in-out property <float> sb-gravity-scale: 0.0;
+    in-out property <float> sb-inertia-scale: 1.0;
+
+    // Preview panel data
+    in-out property <[InputRow]> preview-inputs: [];
+    in-out property <[string]> preview-events: [];
 
     // Pane Layout System
     in-out property <[PaneCell]> pane-cells: [];
@@ -59,28 +98,58 @@ export component MainWindow inherits Window {
     callback drag-hover(length, length);
     callback viewport-resized(length, length);
 
-    // Callbacks
-    callback toggle-edit-mode();
-    callback toggle-add-vertex-mode();
+    // Project / Toolbar Callbacks
+    callback new-project();
+    callback open-project();
+    callback save-project();
+    callback save-project-as();
+    callback export-orie();
+    callback undo();
+    callback redo();
+    callback toggle-preview-mode();
+    callback fit-view();
+
+    // Outliner & Inspector Callbacks
     callback add-node();
     callback delete-node();
     callback select-node(int);
-    callback transform-changed(float, float, float, float);
-    callback physics-changed(float, float, int);
-    callback pluck-node();
+    callback name-changed(string);
+    callback flags-changed(bool, bool);
+    callback canvas-changed(float, float, float, float);
+    callback transform-changed(float, float, float, float, float, float);
+    callback draw-order-changed(int);
+    callback soft-body-changed(float, float, int, float, float, float);
+
+    // Preview Callbacks
+    callback preview-set-bool(string, bool);
+    callback preview-fire(string);
+    callback preview-set-number(string, float);
+    callback preview-reset-drag();
 
     // Viewport interaction callbacks
-    // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move
+    // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move, 5 = exit
     callback viewport-mouse-event(int, length, length, bool);
-    callback viewport-wheel-event(float);
-    callback viewport-key-press(string);
+    callback viewport-wheel-event(length, length, float);
+    callback shortcut-key(string, bool, bool) -> bool;
 
     forward-focus: main-focus;
 
     main-focus := FocusScope {
+        // Intercept Ctrl shortcuts (Undo/Redo/Save/Open) regardless of which child holds focus.
+        capture-key-pressed(event) => {
+            if (event.modifiers.control) {
+                if (root.shortcut-key(event.text, true, event.modifiers.shift)) {
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
         key-pressed(event) => {
-            root.viewport-key-press(event.text);
-            return accept;
+            if (root.shortcut-key(event.text, event.modifiers.control, event.modifiers.shift)) {
+                return accept;
+            }
+            return reject;
         }
 
         VerticalLayout {
@@ -89,23 +158,66 @@ export component MainWindow inherits Window {
             // Top Toolbar
             ToolBar {
                 Text {
-                    text: "Orie Editor";
+                    text: "Orie";
                     font-size: Tokens.font-size-large;
                     font-weight: 800;
                     color: Tokens.accent;
                     vertical-alignment: center;
                 }
 
-                ToggleButton {
-                    text: root.edit-mode ? "Edit Mode: ON" : "Edit Mode: OFF";
-                    checked: root.edit-mode;
-                    toggled(on) => { root.toggle-edit-mode(); }
+                ToolBarSeparator {}
+
+                ActionButton {
+                    text: "New";
+                    clicked => { root.new-project(); }
                 }
 
-                if root.edit-mode: ToggleButton {
-                    text: root.add-vertex-mode ? "Add Vertex: ON" : "Add Vertex: OFF";
-                    checked: root.add-vertex-mode;
-                    toggled(on) => { root.toggle-add-vertex-mode(); }
+                ActionButton {
+                    text: "Open";
+                    clicked => { root.open-project(); }
+                }
+
+                ActionButton {
+                    text: root.dirty ? "Save *" : "Save";
+                    clicked => { root.save-project(); }
+                }
+
+                ActionButton {
+                    text: "Save As";
+                    clicked => { root.save-project-as(); }
+                }
+
+                ActionButton {
+                    text: "Export .orie";
+                    emphasis: ButtonEmphasis.primary;
+                    clicked => { root.export-orie(); }
+                }
+
+                ToolBarSeparator {}
+
+                ActionButton {
+                    text: "Undo";
+                    enabled: root.can-undo;
+                    clicked => { root.undo(); }
+                }
+
+                ActionButton {
+                    text: "Redo";
+                    enabled: root.can-redo;
+                    clicked => { root.redo(); }
+                }
+
+                ToolBarSeparator {}
+
+                ToggleButton {
+                    text: root.preview-mode ? "Preview" : "Edit";
+                    checked: root.preview-mode;
+                    toggled => { root.toggle-preview-mode(); }
+                }
+
+                ActionButton {
+                    text: "Fit View";
+                    clicked => { root.fit-view(); }
                 }
             }
 
@@ -117,14 +229,12 @@ export component MainWindow inherits Window {
                     root.relayout(self.width, self.height);
                 }
 
-                // The panes' grounds, under their content (the content paints none of its own).
                 PaneGrounds {
                     width: 100%;
                     height: 100%;
                     cells: root.pane-cells;
                 }
 
-                // Content cells rendering under PaneHost
                 for cell in root.pane-cells: Rectangle {
                     x: cell.x;
                     y: cell.y;
@@ -154,17 +264,6 @@ export component MainWindow inherits Window {
                                 source: root.viewport-image;
                             }
 
-                            // Rubber-band selection box
-                            if root.box-select-active: Rectangle {
-                                x: root.box-select-x;
-                                y: root.box-select-y;
-                                width: root.box-select-w;
-                                height: root.box-select-h;
-                                border-color: Tokens.accent;
-                                border-width: 1.5px;
-                                background: Tokens.on(Ground.background).selected;
-                            }
-
                             touch-area := TouchArea {
                                 width: 100%;
                                 height: 100%;
@@ -191,8 +290,14 @@ export component MainWindow inherits Window {
                                     root.viewport-mouse-event(4, self.mouse-x, self.mouse-y, false);
                                 }
 
+                                changed has-hover => {
+                                    if (!self.has-hover) {
+                                        root.viewport-mouse-event(5, self.mouse-x, self.mouse-y, false);
+                                    }
+                                }
+
                                 scroll-event(event) => {
-                                    root.viewport-wheel-event(event.delta-y / 1px);
+                                    root.viewport-wheel-event(self.mouse-x, self.mouse-y, event.delta-y / 1px);
                                     return accept;
                                 }
                             }
@@ -200,8 +305,9 @@ export component MainWindow inherits Window {
 
                         // Outliner cell
                         if cell.view-type == "outliner": OutlinerPanel {
-                            node-labels: root.node-labels;
+                            items: root.outliner-items;
                             selected-index: root.selected-node-index;
+                            can-delete: root.can-delete-selected;
                             add-node => { root.add-node(); }
                             delete-node => { root.delete-node(); }
                             select-node(idx) => { root.select-node(idx); }
@@ -209,23 +315,47 @@ export component MainWindow inherits Window {
 
                         // Properties cell
                         if cell.view-type == "properties": PropertiesPanel {
+                            preview-mode: root.preview-mode;
                             has-selection: root.selected-node-index >= 0;
-                            node-x: root.node-x;
-                            node-y: root.node-y;
-                            node-rotation: root.node-rotation;
-                            node-scale: root.node-scale;
-                            damping: root.damping;
-                            anchor-strength: root.anchor-strength;
-                            solver-iterations: root.solver-iterations;
-                            transform-changed(x, y, rot, s) => {
-                                root.transform-changed(x, y, rot, s);
-                            }
-                            physics-changed(d, a, iter) => {
-                                root.physics-changed(d, a, iter);
-                            }
-                            pluck-node => {
-                                root.pluck-node();
-                            }
+                            selected-type: root.selected-type;
+                            selected-id: root.selected-id;
+                            selected-name <=> root.selected-name;
+                            selected-hidden <=> root.selected-hidden;
+                            selected-locked <=> root.selected-locked;
+                            has-character: root.has-character;
+                            canvas-width <=> root.canvas-width;
+                            canvas-height <=> root.canvas-height;
+                            origin-x <=> root.origin-x;
+                            origin-y <=> root.origin-y;
+                            has-transform: root.has-transform;
+                            node-x <=> root.node-x;
+                            node-y <=> root.node-y;
+                            node-rotation <=> root.node-rotation;
+                            node-scale-x <=> root.node-scale-x;
+                            node-scale-y <=> root.node-scale-y;
+                            node-opacity <=> root.node-opacity;
+                            has-sprite: root.has-sprite;
+                            draw-order <=> root.draw-order;
+                            has-soft-body: root.has-soft-body;
+                            sb-stiffness <=> root.sb-stiffness;
+                            sb-damping <=> root.sb-damping;
+                            sb-iterations <=> root.sb-iterations;
+                            sb-anchor-stiffness <=> root.sb-anchor-stiffness;
+                            sb-gravity-scale <=> root.sb-gravity-scale;
+                            sb-inertia-scale <=> root.sb-inertia-scale;
+                            preview-inputs: root.preview-inputs;
+                            preview-events: root.preview-events;
+
+                            name-changed(n) => { root.name-changed(n); }
+                            flags-changed(h, l) => { root.flags-changed(h, l); }
+                            canvas-changed(w, h, ox, oy) => { root.canvas-changed(w, h, ox, oy); }
+                            transform-changed(x, y, r, sx, sy, o) => { root.transform-changed(x, y, r, sx, sy, o); }
+                            draw-order-changed(d) => { root.draw-order-changed(d); }
+                            soft-body-changed(st, d, it, an, g, in_) => { root.soft-body-changed(st, d, it, an, g, in_); }
+                            preview-set-bool(n, v) => { root.preview-set-bool(n, v); }
+                            preview-fire(n) => { root.preview-fire(n); }
+                            preview-set-number(n, v) => { root.preview-set-number(n, v); }
+                            preview-reset-drag => { root.preview-reset-drag(); }
                         }
                     }
                 }
@@ -250,6 +380,13 @@ export component MainWindow inherits Window {
                     tab-drag-ended(group, child, x, y) => { root.tab-drag-ended(group, child, x, y); }
                     drag-hover(x, y) => { root.drag-hover(x, y); }
                 }
+            }
+
+            StatusBar {
+                status-text: root.status-text;
+                status-type: root.status-type;
+                center-text: root.status-center;
+                right-info-text: root.status-right;
             }
         }
     }

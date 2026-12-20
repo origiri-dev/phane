@@ -10,9 +10,16 @@ path = "src/main.rs"
 
 [dependencies]
 orie-editor-shell = { workspace = true }
+orie-format = { workspace = true }
+orie-render-wgpu = { workspace = true }
+orie-runtime = { workspace = true }
 orie-shell-state = { workspace = true }
-orie-viewport = { workspace = true }
 # ---
-origiri-viewport = { workspace = true }
-slint = { workspace = true }
+anyhow = { workspace = true }
+bytemuck = { workspace = true }
+glam = { workspace = true }
 mimalloc = { workspace = true }
+origiri-viewport = { workspace = true }
+rfd = { workspace = true }
+slint = { workspace = true }
+wgpu = { workspace = true }
