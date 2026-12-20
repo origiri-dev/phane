@@ -4,6 +4,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod camera2d;
 mod overlay;
 mod session;
+mod timeline;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -12,8 +13,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{Affine2, Vec2};
-use orie_editor_shell::{InputRow, MainWindow, OutlinerItem, relayout_panes};
-use orie_format::BlendMode;
+use orie_editor_shell::{
+    InputRow, MainWindow, OutlinerItem, TimelineKey, TimelineTrack, relayout_panes,
+};
+use orie_format::{BlendMode, Interpolation, LoopMode};
 use orie_render_wgpu::{CharacterGpu, FileGpu, Renderer};
 use orie_runtime::{Character, File, InputKind};
 use orie_shell_state::PaneState;
@@ -155,6 +158,38 @@ fn int_to_blend(v: i32) -> BlendMode {
         2 => BlendMode::Multiply,
         3 => BlendMode::Screen,
         _ => BlendMode::Normal,
+    }
+}
+
+fn loop_to_int(mode: LoopMode) -> i32 {
+    match mode {
+        LoopMode::Once => 0,
+        LoopMode::Loop => 1,
+        LoopMode::PingPong => 2,
+    }
+}
+
+fn int_to_loop(v: i32) -> LoopMode {
+    match v {
+        0 => LoopMode::Once,
+        2 => LoopMode::PingPong,
+        _ => LoopMode::Loop,
+    }
+}
+
+fn interp_to_int(interp: Interpolation) -> i32 {
+    match interp {
+        Interpolation::Hold => 0,
+        Interpolation::Linear => 1,
+        Interpolation::Bezier => 2,
+    }
+}
+
+fn int_to_interp(v: i32) -> Interpolation {
+    match v {
+        0 => Interpolation::Hold,
+        2 => Interpolation::Bezier,
+        _ => Interpolation::Linear,
     }
 }
 
@@ -336,6 +371,58 @@ fn sync_ui(
             .unwrap_or_default();
         preview_inputs.set_vec(new_rows);
     }
+
+    // Timeline snapshot
+    let tl = session.timeline_snapshot();
+    let anim_names: Vec<SharedString> = tl
+        .animations
+        .iter()
+        .map(|a| SharedString::from(a.name.as_str()))
+        .collect();
+    app.set_timeline_animations(ModelRc::new(VecModel::from(anim_names)));
+    app.set_timeline_active_animation(tl.active_index.map_or(-1, |i| i as i32));
+    app.set_timeline_duration(tl.duration);
+    app.set_timeline_loop_mode(loop_to_int(tl.loop_mode));
+    app.set_timeline_fps(tl.fps);
+    app.set_timeline_playhead(tl.playhead);
+    app.set_timeline_playing(tl.playing);
+    app.set_timeline_auto_key(tl.auto_key);
+    app.set_timeline_deform_mode(tl.deform_mode);
+
+    let sel_key = tl.selected_key.as_ref().map(|k| (k.track_index, k.key_index));
+    let tracks: Vec<TimelineTrack> = tl
+        .tracks
+        .into_iter()
+        .map(|tr| {
+            let keys: Vec<TimelineKey> = tr
+                .keys
+                .into_iter()
+                .map(|k| TimelineKey {
+                    key_index: k.key_index as i32,
+                    time: k.time,
+                    fraction: k.fraction,
+                    selected: sel_key == Some((tr.track_index, k.key_index)),
+                })
+                .collect();
+            TimelineTrack {
+                track_index: tr.track_index as i32,
+                label: tr.label.into(),
+                is_deform: tr.is_deform,
+                keys: ModelRc::new(VecModel::from(keys)),
+            }
+        })
+        .collect();
+    app.set_timeline_tracks(ModelRc::new(VecModel::from(tracks)));
+
+    if let Some(sk) = tl.selected_key {
+        app.set_timeline_has_selected_key(true);
+        app.set_timeline_selected_key_label(
+            format!("{} @ {:.2}s", sk.track_label, sk.time).into(),
+        );
+        app.set_timeline_selected_key_interp(interp_to_int(sk.interpolation));
+    } else {
+        app.set_timeline_has_selected_key(false);
+    }
 }
 
 fn do_save(state: &mut EditorAppState, force_dialog: bool) {
@@ -514,13 +601,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
 
                     let is_preview = st.session.mode() == EditorMode::Preview;
-                    if is_preview && let Some(rt) = &mut st.runtime {
-                        rt.character.advance(dt);
-                        for ev in rt.character.drain_events() {
-                            events_model
-                                .insert(0, format!("{} {}", ev.name, ev.payload).trim().into());
-                            while events_model.row_count() > EVENT_LOG_LIMIT {
-                                events_model.remove(events_model.row_count() - 1);
+                    let mut keep_animating = is_preview;
+                    if is_preview {
+                        if let Some(rt) = &mut st.runtime {
+                            rt.character.advance(dt);
+                            for ev in rt.character.drain_events() {
+                                events_model
+                                    .insert(0, format!("{} {}", ev.name, ev.payload).trim().into());
+                                while events_model.row_count() > EVENT_LOG_LIMIT {
+                                    events_model.remove(events_model.row_count() - 1);
+                                }
+                            }
+                        }
+                    } else {
+                        if st.session.step_timeline_playback(dt) {
+                            keep_animating = st.session.is_timeline_playing();
+                            let tl = st.session.timeline_snapshot();
+                            app.set_timeline_playhead(tl.playhead);
+                            app.set_timeline_playing(tl.playing);
+                        }
+                        let active_anim = st.session.active_runtime_animation();
+                        if let Some(rt) = &mut st.runtime {
+                            match active_anim {
+                                Some((anim_idx, time)) => {
+                                    rt.character.evaluate_animation(anim_idx, time);
+                                }
+                                None => {
+                                    rt.character.reset_to_setup_pose();
+                                }
                             }
                         }
                     }
@@ -586,7 +694,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         app.set_viewport_image(img);
                     }
 
-                    if is_preview {
+                    if keep_animating {
                         app.window().request_redraw();
                     }
                 }
@@ -1275,6 +1383,199 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Timeline callbacks
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_select_animation(move |idx| {
+            let mut st = state.borrow_mut();
+            st.session
+                .select_animation((idx >= 0).then_some(idx as usize));
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_create_animation(move || {
+            let mut st = state.borrow_mut();
+            st.session.create_animation();
+            st.rebuild_runtime();
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_toggle_play(move || {
+            let mut st = state.borrow_mut();
+            st.session.toggle_timeline_playing();
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_scrub_playhead(move |time| {
+            let mut st = state.borrow_mut();
+            st.session.set_playhead(time);
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_anim_props_changed(move |duration, loop_mode, fps| {
+            let mut st = state.borrow_mut();
+            if st
+                .session
+                .set_active_animation_props(duration, int_to_loop(loop_mode), fps)
+            {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_set_auto_key(move |on| {
+            let mut st = state.borrow_mut();
+            st.session.set_auto_key(on);
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_set_deform_mode(move |on| {
+            let mut st = state.borrow_mut();
+            st.session.set_deform_mode(on);
+            if on {
+                st.session.set_tool(EditTool::Mesh);
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_key_transform(move || {
+            let mut st = state.borrow_mut();
+            if st.session.key_selected_transform() {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_key_deform(move || {
+            let mut st = state.borrow_mut();
+            if st.session.key_selected_deform() {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_reset_deform(move || {
+            let mut st = state.borrow_mut();
+            if st.session.reset_selected_deform() {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_select_key(move |track_idx, key_idx| {
+            let mut st = state.borrow_mut();
+            if track_idx >= 0 && key_idx >= 0 {
+                st.session
+                    .select_timeline_key(track_idx as usize, key_idx as usize);
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_set_key_interp(move |interp| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_key_interpolation(int_to_interp(interp)) {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_timeline_delete_key(move || {
+            let mut st = state.borrow_mut();
+            if st.session.delete_selected_key() {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+
     // Viewport mouse & wheel interaction
     {
         let state = state.clone();
@@ -1517,6 +1818,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 (false, false, "3") if st.session.mode() == EditorMode::Edit => {
                     st.session.set_tool(EditTool::PinPaint);
+                    redraw = true;
+                }
+                (false, false, "k" | "K") if st.session.mode() == EditorMode::Edit => {
+                    if st.session.key_selected_transform() {
+                        st.rebuild_runtime();
+                        redraw = true;
+                    }
+                }
+                (false, false, " ") if st.session.mode() == EditorMode::Edit => {
+                    st.session.toggle_timeline_playing();
                     redraw = true;
                 }
                 (false, false, "f" | "F") => {

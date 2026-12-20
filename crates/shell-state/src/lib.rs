@@ -47,11 +47,29 @@ pub fn create_orie_tree() -> PaneNode {
         children: vec![
             SplitChild {
                 size: 0.72,
-                node: PaneNode::Pane {
-                    id: 2,
-                    title: "Viewport".into(),
-                    view_type: "viewport".into(),
-                    props: json!({}),
+                node: PaneNode::Split {
+                    id: Some(6),
+                    orientation: "vertical".into(),
+                    children: vec![
+                        SplitChild {
+                            size: 0.72,
+                            node: PaneNode::Pane {
+                                id: 2,
+                                title: "Viewport".into(),
+                                view_type: "viewport".into(),
+                                props: json!({}),
+                            },
+                        },
+                        SplitChild {
+                            size: 0.28,
+                            node: PaneNode::Pane {
+                                id: 7,
+                                title: "Timeline".into(),
+                                view_type: "timeline".into(),
+                                props: json!({}),
+                            },
+                        },
+                    ],
                 },
             },
             SplitChild {
@@ -148,10 +166,10 @@ impl PaneState {
     }
 
     pub fn select_tab(&mut self, group_id: i32, index: usize) {
-        if let Some(root) = self.tree.root.as_mut() {
-            if let Some(PaneNode::Tabs { current_index, .. }) = root.find_node_mut(group_id) {
-                *current_index = index;
-            }
+        if let Some(root) = self.tree.root.as_mut()
+            && let Some(PaneNode::Tabs { current_index, .. }) = root.find_node_mut(group_id)
+        {
+            *current_index = index;
         }
     }
 

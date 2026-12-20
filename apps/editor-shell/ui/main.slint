@@ -12,8 +12,9 @@ import {
 } from "@origiri/widgets.slint";
 import { OutlinerItem, OutlinerPanel } from "outliner_panel.slint";
 import { InputRow, PropertiesPanel } from "properties_panel.slint";
+import { TimelineKey, TimelinePanel, TimelineTrack } from "timeline_panel.slint";
 
-export { PaneCell, OutlinerItem, InputRow }
+export { PaneCell, OutlinerItem, InputRow, TimelineKey, TimelineTrack }
 
 export component MainWindow inherits Window {
     in property <string> window-title: "Orie Editor";
@@ -106,6 +107,21 @@ export component MainWindow inherits Window {
     in-out property <[InputRow]> preview-inputs: [];
     in-out property <[string]> preview-events: [];
 
+    // Timeline data
+    in-out property <[string]> timeline-animations: [];
+    in-out property <int> timeline-active-animation: -1;
+    in-out property <float> timeline-duration: 2.0;
+    in-out property <int> timeline-loop-mode: 1;
+    in-out property <float> timeline-fps: 60.0;
+    in-out property <float> timeline-playhead: 0.0;
+    in-out property <bool> timeline-playing: false;
+    in-out property <bool> timeline-auto-key: false;
+    in-out property <bool> timeline-deform-mode: false;
+    in-out property <[TimelineTrack]> timeline-tracks: [];
+    in-out property <bool> timeline-has-selected-key: false;
+    in-out property <string> timeline-selected-key-label: "";
+    in-out property <int> timeline-selected-key-interp: 1;
+
     // Pane Layout System
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <int> maximized-leaf-id: -1;
@@ -169,6 +185,21 @@ export component MainWindow inherits Window {
     callback preview-fire(string);
     callback preview-set-number(string, float);
     callback preview-reset-drag();
+
+    // Timeline Callbacks
+    callback timeline-select-animation(int);
+    callback timeline-create-animation();
+    callback timeline-toggle-play();
+    callback timeline-scrub-playhead(float);
+    callback timeline-anim-props-changed(float, int, float);
+    callback timeline-set-auto-key(bool);
+    callback timeline-set-deform-mode(bool);
+    callback timeline-key-transform();
+    callback timeline-key-deform();
+    callback timeline-reset-deform();
+    callback timeline-select-key(int, int);
+    callback timeline-set-key-interp(int);
+    callback timeline-delete-key();
 
     // Viewport interaction callbacks
     // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move, 5 = exit
@@ -384,6 +415,37 @@ export component MainWindow inherits Window {
                             outdent => { root.outdent-node(); }
                             indent => { root.indent-node(); }
                             select-node(idx) => { root.select-node(idx); }
+                        }
+
+                        // Timeline cell
+                        if cell.view-type == "timeline": TimelinePanel {
+                            animation-names: root.timeline-animations;
+                            active-animation: root.timeline-active-animation;
+                            duration <=> root.timeline-duration;
+                            loop-mode <=> root.timeline-loop-mode;
+                            fps <=> root.timeline-fps;
+                            playhead <=> root.timeline-playhead;
+                            playing: root.timeline-playing;
+                            auto-key <=> root.timeline-auto-key;
+                            deform-mode <=> root.timeline-deform-mode;
+                            tracks: root.timeline-tracks;
+                            has-selected-key: root.timeline-has-selected-key;
+                            selected-key-label: root.timeline-selected-key-label;
+                            selected-key-interp: root.timeline-selected-key-interp;
+
+                            select-animation(i) => { root.timeline-select-animation(i); }
+                            create-animation => { root.timeline-create-animation(); }
+                            toggle-play => { root.timeline-toggle-play(); }
+                            scrub-playhead(t) => { root.timeline-scrub-playhead(t); }
+                            anim-props-changed(d, l, f) => { root.timeline-anim-props-changed(d, l, f); }
+                            set-auto-key(on) => { root.timeline-set-auto-key(on); }
+                            set-deform-mode(on) => { root.timeline-set-deform-mode(on); }
+                            key-transform => { root.timeline-key-transform(); }
+                            key-deform => { root.timeline-key-deform(); }
+                            reset-deform => { root.timeline-reset-deform(); }
+                            select-key(t, k) => { root.timeline-select-key(t, k); }
+                            set-key-interp(i) => { root.timeline-set-key-interp(i); }
+                            delete-key => { root.timeline-delete-key(); }
                         }
 
                         // Properties cell

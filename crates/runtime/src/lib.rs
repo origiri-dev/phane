@@ -49,6 +49,7 @@ pub struct File {
     nodes: Vec<NodeDef>,
     bone_dynamics: Vec<BoneDynamicsDef>,
     sprites: Vec<SpriteDef>,
+    animation_names: Vec<String>,
     animations: Vec<AnimationDef>,
     inputs: Vec<InputDef>,
     layers: Vec<LayerDef>,
@@ -345,10 +346,12 @@ impl File {
         }
 
         let mut animation_slot = vec![None; document.objects.len()];
+        let mut animation_names = Vec::new();
         let mut animations = Vec::new();
         for (index, object) in document.objects.iter().enumerate() {
             if let Kind::Animation(animation) = &object.kind {
                 animation_slot[index] = Some(animations.len());
+                animation_names.push(object.name.clone());
                 animations.push(AnimationDef::new(animation.duration, animation.loop_mode));
             }
         }
@@ -512,6 +515,7 @@ impl File {
             nodes,
             bone_dynamics,
             sprites,
+            animation_names,
             animations,
             inputs,
             layers,
@@ -553,6 +557,11 @@ impl File {
     /// The events a character of this file may report.
     pub fn events(&self) -> &[FiredEvent] {
         &self.events
+    }
+
+    /// Names of animations in file order (for editor timeline selection).
+    pub fn animation_names(&self) -> &[String] {
+        &self.animation_names
     }
 
     /// The longest animation a state plays (for exit times).
@@ -1142,6 +1151,94 @@ impl Character {
             }
         }
         moving
+    }
+
+    /// Evaluates a single animation at `time` (seconds) directly onto the setup
+    /// pose without running state machines or physics — used by the editor's
+    /// timeline scrubber for exact WYSIWYG playback.
+    pub fn evaluate_animation(&mut self, animation_index: usize, time: f32) {
+        let file = self.file.clone();
+        for (local, node) in self.local.iter_mut().zip(&file.nodes) {
+            *local = node.setup;
+        }
+        for offsets in &mut self.offsets {
+            offsets.fill(Vec2::ZERO);
+        }
+        if let Some(animation) = file.animations.get(animation_index) {
+            for track in &animation.tracks {
+                if let Some(value) = animation.sample(track, time) {
+                    self.local[track.node].set_f32(track.property, value);
+                }
+            }
+            for track in &animation.deforms {
+                animation.accumulate_deform(track, time, 1.0, &mut self.offsets[track.sprite]);
+            }
+        }
+        world_transforms(
+            &file.nodes,
+            &self.local,
+            &mut self.world,
+            &mut self.world_opacity,
+        );
+        self.deform_sprites(&file);
+    }
+
+    /// Resets the character to its setup pose (no animation, no physics).
+    pub fn reset_to_setup_pose(&mut self) {
+        let file = self.file.clone();
+        for (local, node) in self.local.iter_mut().zip(&file.nodes) {
+            *local = node.setup;
+        }
+        for offsets in &mut self.offsets {
+            offsets.fill(Vec2::ZERO);
+        }
+        world_transforms(
+            &file.nodes,
+            &self.local,
+            &mut self.world,
+            &mut self.world_opacity,
+        );
+        self.deform_sprites(&file);
+    }
+
+    fn deform_sprites(&mut self, file: &File) {
+        for (index, sprite) in file.sprites.iter().enumerate() {
+            let positions = &mut self.positions[index];
+            let offsets = &self.offsets[index];
+            match &sprite.skin {
+                Some(skin) => {
+                    self.scratch_bones.clear();
+                    self.scratch_bones.extend(
+                        skin.bones
+                            .iter()
+                            .zip(&skin.bind)
+                            .map(|(&bone, bind)| self.world[bone] * *bind),
+                    );
+                    for ((position, rest), (offset, influences)) in positions
+                        .iter_mut()
+                        .zip(&sprite.rest)
+                        .zip(offsets.iter().zip(&skin.influences))
+                    {
+                        let base = *rest + *offset;
+                        *position = influences
+                            .iter()
+                            .filter(|(_, w)| *w > 0.0)
+                            .map(|&(bone, w)| {
+                                self.scratch_bones[usize::from(bone)].transform_point2(base) * w
+                            })
+                            .sum();
+                    }
+                }
+                None => {
+                    let world = self.world[sprite.node];
+                    for ((position, rest), offset) in
+                        positions.iter_mut().zip(&sprite.rest).zip(offsets)
+                    {
+                        *position = world.transform_point2(*rest + *offset);
+                    }
+                }
+            }
+        }
     }
 
     /// What to draw this frame, back to front.
