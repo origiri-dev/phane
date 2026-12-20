@@ -21,6 +21,10 @@ export struct InputRow {
 
 export component PropertiesPanel inherits Rectangle {
     in property <bool> preview-mode: false;
+    // 0 = Select, 1 = Mesh, 2 = PinPaint
+    in property <int> edit-tool: 0;
+    in-out property <float> pin-brush-radius: 32.0;
+    in-out property <float> pin-brush-value: 1.0;
 
     // Selection identity
     in property <bool> has-selection: false;
@@ -49,6 +53,18 @@ export component PropertiesPanel inherits Rectangle {
     // Sprite
     in property <bool> has-sprite: false;
     in-out property <float> draw-order: 0.0;
+    // 0 = normal, 1 = add, 2 = multiply, 3 = screen
+    in-out property <int> blend-mode: 0;
+    in property <int> sprite-vertex-count: 0;
+    in property <bool> sprite-has-soft-body: false;
+    in property <bool> sprite-has-skin: false;
+    in-out property <float> grid-cols: 6.0;
+    in-out property <float> grid-rows: 8.0;
+
+    // Bone
+    in property <bool> has-bone: false;
+    in-out property <float> bone-length: 60.0;
+    in property <bool> bone-has-dynamics: false;
 
     // SoftBody
     in property <bool> has-soft-body: false;
@@ -59,16 +75,39 @@ export component PropertiesPanel inherits Rectangle {
     in-out property <float> sb-gravity-scale: 0.0;
     in-out property <float> sb-inertia-scale: 1.0;
 
+    // BoneDynamics
+    in property <bool> has-bone-dynamics: false;
+    in-out property <float> bd-chain-length: 1.0;
+    in-out property <float> bd-stiffness: 8.0;
+    in-out property <float> bd-damping: 0.97;
+    in-out property <float> bd-gravity-scale: 0.0;
+    in-out property <float> bd-inertia-scale: 1.0;
+    in-out property <float> bd-angle-limit: 57.3;
+
+    // ClipMask
+    in property <bool> has-clip-mask: false;
+    in property <string> clip-source-id: "";
+    in-out property <bool> clip-invert: false;
+
     // Preview controls
     in property <[InputRow]> preview-inputs: [];
     in property <[string]> preview-events: [];
 
+    callback pin-brush-changed(float, float);
     callback name-changed(string);
     callback flags-changed(bool, bool);
     callback canvas-changed(float, float, float, float);
     callback transform-changed(float, float, float, float, float, float);
-    callback draw-order-changed(int);
+    callback sprite-props-changed(int, int);
+    callback subdivide-sprite(int, int);
+    callback add-soft-body();
+    callback auto-bind-skin();
+    callback add-clip-mask();
+    callback bone-length-changed(float);
+    callback add-bone-dynamics();
     callback soft-body-changed(float, float, int, float, float, float);
+    callback bone-dynamics-changed(int, float, float, float, float, float);
+    callback clip-invert-changed(bool);
 
     callback preview-set-bool(string, bool);
     callback preview-fire(string);
@@ -139,6 +178,44 @@ export component PropertiesPanel inherits Rectangle {
                     text: ev;
                     color: Tokens.text-primary;
                     font-size: Tokens.font-size-small;
+                }
+            }
+
+            if !root.preview-mode && root.edit-tool == 2: PropertySection {
+                title: "Pin Weight Brush";
+
+                PropertyRow {
+                    label: "Radius";
+                    NumberInput {
+                        minimum: 4;
+                        maximum: 256;
+                        step: 4;
+                        decimals: 0;
+                        suffix: "px";
+                        value <=> root.pin-brush-radius;
+                        value-changed => {
+                            root.pin-brush-changed(root.pin-brush-radius, root.pin-brush-value);
+                        }
+                    }
+                }
+
+                Slider {
+                    ground: Ground.surface;
+                    label: "Target Pin (0=free, 1=fixed)";
+                    minimum: 0;
+                    maximum: 1;
+                    value: root.pin-brush-value;
+                    value-changed(v) => {
+                        root.pin-brush-value = v;
+                        root.pin-brush-changed(root.pin-brush-radius, root.pin-brush-value);
+                    }
+                }
+
+                Text {
+                    text: "Drag to paint; Shift+drag paints inverted weight.";
+                    color: Tokens.on(Ground.surface).text-secondary;
+                    font-size: Tokens.font-size-small;
+                    wrap: word-wrap;
                 }
             }
 
@@ -347,8 +424,33 @@ export component PropertiesPanel inherits Rectangle {
                     }
                 }
 
+                if root.has-bone: PropertySection {
+                    title: "Bone";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "Length";
+                        NumberInput {
+                            minimum: 1;
+                            maximum: 2000;
+                            step: 2;
+                            decimals: 1;
+                            suffix: "px";
+                            value <=> root.bone-length;
+                            value-changed => {
+                                root.bone-length-changed(root.bone-length);
+                            }
+                        }
+                    }
+
+                    if !root.bone-has-dynamics: ActionButton {
+                        text: "+ BoneDynamics";
+                        clicked => { root.add-bone-dynamics(); }
+                    }
+                }
+
                 if root.has-sprite: PropertySection {
-                    title: "Sprite";
+                    title: "Sprite & Mesh (" + root.sprite-vertex-count + " verts)";
                     show-divider: true;
 
                     PropertyRow {
@@ -360,8 +462,93 @@ export component PropertiesPanel inherits Rectangle {
                             decimals: 0;
                             value <=> root.draw-order;
                             value-changed => {
-                                root.draw-order-changed(Math.round(root.draw-order));
+                                root.sprite-props-changed(Math.round(root.draw-order), root.blend-mode);
                             }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+
+                        ToggleButton {
+                            text: "Normal";
+                            checked: root.blend-mode == 0;
+                            toggled => {
+                                root.blend-mode = 0;
+                                root.sprite-props-changed(Math.round(root.draw-order), 0);
+                            }
+                        }
+                        ToggleButton {
+                            text: "Add";
+                            checked: root.blend-mode == 1;
+                            toggled => {
+                                root.blend-mode = 1;
+                                root.sprite-props-changed(Math.round(root.draw-order), 1);
+                            }
+                        }
+                        ToggleButton {
+                            text: "Mult";
+                            checked: root.blend-mode == 2;
+                            toggled => {
+                                root.blend-mode = 2;
+                                root.sprite-props-changed(Math.round(root.draw-order), 2);
+                            }
+                        }
+                        ToggleButton {
+                            text: "Screen";
+                            checked: root.blend-mode == 3;
+                            toggled => {
+                                root.blend-mode = 3;
+                                root.sprite-props-changed(Math.round(root.draw-order), 3);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Grid Cols";
+                        NumberInput {
+                            minimum: 1;
+                            maximum: 32;
+                            step: 1;
+                            decimals: 0;
+                            value <=> root.grid-cols;
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Grid Rows";
+                        NumberInput {
+                            minimum: 1;
+                            maximum: 32;
+                            step: 1;
+                            decimals: 0;
+                            value <=> root.grid-rows;
+                        }
+                    }
+
+                    ActionButton {
+                        text: "Subdivide Grid";
+                        clicked => {
+                            root.subdivide-sprite(Math.round(root.grid-cols), Math.round(root.grid-rows));
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+
+                        if !root.sprite-has-soft-body: ActionButton {
+                            text: "+ SoftBody";
+                            clicked => { root.add-soft-body(); }
+                        }
+
+                        ActionButton {
+                            text: root.sprite-has-skin ? "Rebind Skin" : "+ Auto Skin";
+                            clicked => { root.auto-bind-skin(); }
+                        }
+
+                        ActionButton {
+                            text: "+ ClipMask";
+                            clicked => { root.add-clip-mask(); }
                         }
                     }
                 }
@@ -452,6 +639,117 @@ export component PropertiesPanel inherits Rectangle {
                                 root.soft-body-changed(root.sb-stiffness, root.sb-damping, Math.round(root.sb-iterations), root.sb-anchor-stiffness, root.sb-gravity-scale, root.sb-inertia-scale);
                             }
                         }
+                    }
+                }
+
+                if root.has-bone-dynamics: PropertySection {
+                    title: "BoneDynamics";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "Chain";
+                        NumberInput {
+                            minimum: 1;
+                            maximum: 64;
+                            step: 1;
+                            decimals: 0;
+                            value <=> root.bd-chain-length;
+                            value-changed => {
+                                root.bone-dynamics-changed(Math.round(root.bd-chain-length), root.bd-stiffness, root.bd-damping, root.bd-gravity-scale, root.bd-inertia-scale, root.bd-angle-limit);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Stiffness";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 100;
+                            step: 0.5;
+                            decimals: 1;
+                            value <=> root.bd-stiffness;
+                            value-changed => {
+                                root.bone-dynamics-changed(Math.round(root.bd-chain-length), root.bd-stiffness, root.bd-damping, root.bd-gravity-scale, root.bd-inertia-scale, root.bd-angle-limit);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Damping";
+                        NumberInput {
+                            minimum: 0.5;
+                            maximum: 1;
+                            step: 0.005;
+                            decimals: 3;
+                            value <=> root.bd-damping;
+                            value-changed => {
+                                root.bone-dynamics-changed(Math.round(root.bd-chain-length), root.bd-stiffness, root.bd-damping, root.bd-gravity-scale, root.bd-inertia-scale, root.bd-angle-limit);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Gravity";
+                        NumberInput {
+                            minimum: -5;
+                            maximum: 5;
+                            step: 0.1;
+                            decimals: 2;
+                            value <=> root.bd-gravity-scale;
+                            value-changed => {
+                                root.bone-dynamics-changed(Math.round(root.bd-chain-length), root.bd-stiffness, root.bd-damping, root.bd-gravity-scale, root.bd-inertia-scale, root.bd-angle-limit);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Inertia";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 5;
+                            step: 0.1;
+                            decimals: 2;
+                            value <=> root.bd-inertia-scale;
+                            value-changed => {
+                                root.bone-dynamics-changed(Math.round(root.bd-chain-length), root.bd-stiffness, root.bd-damping, root.bd-gravity-scale, root.bd-inertia-scale, root.bd-angle-limit);
+                            }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Angle Limit";
+                        NumberInput {
+                            minimum: 0;
+                            maximum: 180;
+                            step: 2;
+                            decimals: 1;
+                            suffix: "°";
+                            value <=> root.bd-angle-limit;
+                            value-changed => {
+                                root.bone-dynamics-changed(Math.round(root.bd-chain-length), root.bd-stiffness, root.bd-damping, root.bd-gravity-scale, root.bd-inertia-scale, root.bd-angle-limit);
+                            }
+                        }
+                    }
+                }
+
+                if root.has-clip-mask: PropertySection {
+                    title: "ClipMask";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "Source";
+                        Text {
+                            text: root.clip-source-id;
+                            color: Tokens.on(Ground.surface).text-secondary;
+                            font-size: Tokens.font-size-small;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    CheckBox {
+                        text: "Invert Mask";
+                        checked <=> root.clip-invert;
+                        toggled(v) => { root.clip-invert-changed(v); }
                     }
                 }
             }

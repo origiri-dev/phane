@@ -24,9 +24,13 @@ export component MainWindow inherits Window {
     min-height: 480px;
     background: Tokens.window-background;
 
-    // Viewport image & mode
+    // Viewport image, mode & tool
     in-out property <image> viewport-image;
     in-out property <bool> preview-mode: false;
+    // 0 = Select, 1 = Mesh, 2 = PinPaint
+    in-out property <int> edit-tool: 0;
+    in-out property <float> pin-brush-radius: 32.0;
+    in-out property <float> pin-brush-value: 1.0;
     in-out property <bool> can-undo: false;
     in-out property <bool> can-redo: false;
     in-out property <bool> dirty: false;
@@ -41,6 +45,10 @@ export component MainWindow inherits Window {
     in-out property <[OutlinerItem]> outliner-items: [];
     in-out property <int> selected-node-index: -1;
     in-out property <bool> can-delete-selected: false;
+    in-out property <bool> can-move-up: false;
+    in-out property <bool> can-move-down: false;
+    in-out property <bool> can-outdent: false;
+    in-out property <bool> can-indent: false;
 
     // Properties inspector
     in-out property <string> selected-type: "";
@@ -65,6 +73,14 @@ export component MainWindow inherits Window {
 
     in-out property <bool> has-sprite: false;
     in-out property <float> draw-order: 0.0;
+    in-out property <int> blend-mode: 0;
+    in-out property <int> sprite-vertex-count: 0;
+    in-out property <bool> sprite-has-soft-body: false;
+    in-out property <bool> sprite-has-skin: false;
+
+    in-out property <bool> has-bone: false;
+    in-out property <float> bone-length: 60.0;
+    in-out property <bool> bone-has-dynamics: false;
 
     in-out property <bool> has-soft-body: false;
     in-out property <float> sb-stiffness: 1.0;
@@ -73,6 +89,18 @@ export component MainWindow inherits Window {
     in-out property <float> sb-anchor-stiffness: 20.0;
     in-out property <float> sb-gravity-scale: 0.0;
     in-out property <float> sb-inertia-scale: 1.0;
+
+    in-out property <bool> has-bone-dynamics: false;
+    in-out property <float> bd-chain-length: 1.0;
+    in-out property <float> bd-stiffness: 8.0;
+    in-out property <float> bd-damping: 0.97;
+    in-out property <float> bd-gravity-scale: 0.0;
+    in-out property <float> bd-inertia-scale: 1.0;
+    in-out property <float> bd-angle-limit: 57.3;
+
+    in-out property <bool> has-clip-mask: false;
+    in-out property <string> clip-source-id: "";
+    in-out property <bool> clip-invert: false;
 
     // Preview panel data
     in-out property <[InputRow]> preview-inputs: [];
@@ -107,18 +135,34 @@ export component MainWindow inherits Window {
     callback undo();
     callback redo();
     callback toggle-preview-mode();
+    callback select-edit-tool(int);
+    callback pin-brush-changed(float, float);
     callback fit-view();
 
     // Outliner & Inspector Callbacks
+    callback import-image();
     callback add-node();
+    callback add-bone();
     callback delete-node();
+    callback move-node-up();
+    callback move-node-down();
+    callback outdent-node();
+    callback indent-node();
     callback select-node(int);
     callback name-changed(string);
     callback flags-changed(bool, bool);
     callback canvas-changed(float, float, float, float);
     callback transform-changed(float, float, float, float, float, float);
-    callback draw-order-changed(int);
+    callback sprite-props-changed(int, int);
+    callback subdivide-sprite(int, int);
+    callback add-soft-body();
+    callback auto-bind-skin();
+    callback add-clip-mask();
+    callback bone-length-changed(float);
+    callback add-bone-dynamics();
     callback soft-body-changed(float, float, int, float, float, float);
+    callback bone-dynamics-changed(int, float, float, float, float, float);
+    callback clip-invert-changed(bool);
 
     // Preview Callbacks
     callback preview-set-bool(string, bool);
@@ -135,7 +179,6 @@ export component MainWindow inherits Window {
     forward-focus: main-focus;
 
     main-focus := FocusScope {
-        // Intercept Ctrl shortcuts (Undo/Redo/Save/Open) regardless of which child holds focus.
         capture-key-pressed(event) => {
             if (event.modifiers.control) {
                 if (root.shortcut-key(event.text, true, event.modifiers.shift)) {
@@ -215,8 +258,26 @@ export component MainWindow inherits Window {
                     toggled => { root.toggle-preview-mode(); }
                 }
 
+                if !root.preview-mode: ToggleButton {
+                    text: "Select";
+                    checked: root.edit-tool == 0;
+                    toggled => { root.select-edit-tool(0); }
+                }
+
+                if !root.preview-mode: ToggleButton {
+                    text: "Mesh";
+                    checked: root.edit-tool == 1;
+                    toggled => { root.select-edit-tool(1); }
+                }
+
+                if !root.preview-mode: ToggleButton {
+                    text: "Pin Paint";
+                    checked: root.edit-tool == 2;
+                    toggled => { root.select-edit-tool(2); }
+                }
+
                 ActionButton {
-                    text: "Fit View";
+                    text: "Fit";
                     clicked => { root.fit-view(); }
                 }
             }
@@ -267,8 +328,10 @@ export component MainWindow inherits Window {
                             touch-area := TouchArea {
                                 width: 100%;
                                 height: 100%;
+                                property <bool> shift-held: false;
 
                                 pointer-event(event) => {
+                                    self.shift-held = event.modifiers.shift;
                                     if (event.kind == PointerEventKind.down) {
                                         if (event.button == PointerEventButton.left) {
                                             root.viewport-mouse-event(0, self.mouse-x, self.mouse-y, event.modifiers.shift);
@@ -287,7 +350,7 @@ export component MainWindow inherits Window {
                                 }
 
                                 moved => {
-                                    root.viewport-mouse-event(4, self.mouse-x, self.mouse-y, false);
+                                    root.viewport-mouse-event(4, self.mouse-x, self.mouse-y, self.shift-held);
                                 }
 
                                 changed has-hover => {
@@ -308,14 +371,27 @@ export component MainWindow inherits Window {
                             items: root.outliner-items;
                             selected-index: root.selected-node-index;
                             can-delete: root.can-delete-selected;
+                            can-move-up: root.can-move-up;
+                            can-move-down: root.can-move-down;
+                            can-outdent: root.can-outdent;
+                            can-indent: root.can-indent;
+                            import-image => { root.import-image(); }
                             add-node => { root.add-node(); }
+                            add-bone => { root.add-bone(); }
                             delete-node => { root.delete-node(); }
+                            move-up => { root.move-node-up(); }
+                            move-down => { root.move-node-down(); }
+                            outdent => { root.outdent-node(); }
+                            indent => { root.indent-node(); }
                             select-node(idx) => { root.select-node(idx); }
                         }
 
                         // Properties cell
                         if cell.view-type == "properties": PropertiesPanel {
                             preview-mode: root.preview-mode;
+                            edit-tool: root.edit-tool;
+                            pin-brush-radius <=> root.pin-brush-radius;
+                            pin-brush-value <=> root.pin-brush-value;
                             has-selection: root.selected-node-index >= 0;
                             selected-type: root.selected-type;
                             selected-id: root.selected-id;
@@ -336,6 +412,13 @@ export component MainWindow inherits Window {
                             node-opacity <=> root.node-opacity;
                             has-sprite: root.has-sprite;
                             draw-order <=> root.draw-order;
+                            blend-mode <=> root.blend-mode;
+                            sprite-vertex-count: root.sprite-vertex-count;
+                            sprite-has-soft-body: root.sprite-has-soft-body;
+                            sprite-has-skin: root.sprite-has-skin;
+                            has-bone: root.has-bone;
+                            bone-length <=> root.bone-length;
+                            bone-has-dynamics: root.bone-has-dynamics;
                             has-soft-body: root.has-soft-body;
                             sb-stiffness <=> root.sb-stiffness;
                             sb-damping <=> root.sb-damping;
@@ -343,15 +426,34 @@ export component MainWindow inherits Window {
                             sb-anchor-stiffness <=> root.sb-anchor-stiffness;
                             sb-gravity-scale <=> root.sb-gravity-scale;
                             sb-inertia-scale <=> root.sb-inertia-scale;
+                            has-bone-dynamics: root.has-bone-dynamics;
+                            bd-chain-length <=> root.bd-chain-length;
+                            bd-stiffness <=> root.bd-stiffness;
+                            bd-damping <=> root.bd-damping;
+                            bd-gravity-scale <=> root.bd-gravity-scale;
+                            bd-inertia-scale <=> root.bd-inertia-scale;
+                            bd-angle-limit <=> root.bd-angle-limit;
+                            has-clip-mask: root.has-clip-mask;
+                            clip-source-id: root.clip-source-id;
+                            clip-invert <=> root.clip-invert;
                             preview-inputs: root.preview-inputs;
                             preview-events: root.preview-events;
 
+                            pin-brush-changed(r, v) => { root.pin-brush-changed(r, v); }
                             name-changed(n) => { root.name-changed(n); }
                             flags-changed(h, l) => { root.flags-changed(h, l); }
                             canvas-changed(w, h, ox, oy) => { root.canvas-changed(w, h, ox, oy); }
                             transform-changed(x, y, r, sx, sy, o) => { root.transform-changed(x, y, r, sx, sy, o); }
-                            draw-order-changed(d) => { root.draw-order-changed(d); }
+                            sprite-props-changed(d, b) => { root.sprite-props-changed(d, b); }
+                            subdivide-sprite(c, r) => { root.subdivide-sprite(c, r); }
+                            add-soft-body => { root.add-soft-body(); }
+                            auto-bind-skin => { root.auto-bind-skin(); }
+                            add-clip-mask => { root.add-clip-mask(); }
+                            bone-length-changed(l) => { root.bone-length-changed(l); }
+                            add-bone-dynamics => { root.add-bone-dynamics(); }
                             soft-body-changed(st, d, it, an, g, in_) => { root.soft-body-changed(st, d, it, an, g, in_); }
+                            bone-dynamics-changed(ch, st, d, g, in_, lim) => { root.bone-dynamics-changed(ch, st, d, g, in_, lim); }
+                            clip-invert-changed(inv) => { root.clip-invert-changed(inv); }
                             preview-set-bool(n, v) => { root.preview-set-bool(n, v); }
                             preview-fire(n) => { root.preview-fire(n); }
                             preview-set-number(n, v) => { root.preview-set-number(n, v); }

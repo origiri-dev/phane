@@ -1,9 +1,9 @@
 //! Pure-Rust editor session over [`orie_format::Project`].
 //!
-//! Owns the editable character tree, undo/redo history, selection by stable
-//! [`NodePath`], inspector edits, file persistence, `.orie` export, and
-//! in-memory compilation into an [`orie_runtime::File`] for both Edit-mode
-//! rendering and live Preview simulation.
+//! Owns the editable character tree, undo/redo history (with continuous-edit
+//! coalescing), selection by [`NodePath`], rig/mesh/physics/bone/skin
+//! authoring operations, file persistence, `.orie` export, and in-memory
+//! compilation into an [`orie_runtime::File`].
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,24 +11,43 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use glam::{Affine2, Vec2};
-use orie_format::{Kind, Node, Project, ProjectNode, dir, orie_file};
+use orie_format::{
+    AccessorData, BlendMode, Bone, BoneDynamics, ClipMask, Kind, Node, NodeProps, Project,
+    ProjectNode, Skin, SkinBone, SoftBody, Sprite, Texture, dir, orie_file,
+};
 use orie_runtime::File;
 
 const MAX_UNDO_HISTORY: usize = 100;
 const UNDO_MERGE_WINDOW: Duration = Duration::from_millis(750);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum UndoMergeKey {
-    Canvas,
-    Transform(NodePath),
-    DrawOrder(NodePath),
-    SoftBody(NodePath),
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorMode {
     Edit,
     Preview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditTool {
+    /// Click to select sprites/bones; drag to move selected node or rotate/resize bone tip.
+    Select,
+    /// Drag individual vertices of the selected sprite's mesh.
+    Mesh,
+    /// Brush-paint `SoftBody` pin weights (`0` free .. `1` pinned) on sprite vertices.
+    PinPaint,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum UndoMergeKey {
+    Canvas,
+    Transform(NodePath),
+    BoneLength(NodePath),
+    BoneTip(NodePath),
+    SpriteProps(NodePath),
+    SoftBody(NodePath),
+    BoneDynamics(NodePath),
+    ClipMask(NodePath),
+    VertexEdit(NodePath, usize),
+    PinPaint(NodePath),
 }
 
 /// Unambiguous address of any node in a [`Project`], even nodes without a string `id`.
@@ -75,6 +94,21 @@ pub struct TransformView {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct SpriteView {
+    pub draw_order: i32,
+    pub blend_mode: BlendMode,
+    pub vertex_count: u32,
+    pub has_soft_body: bool,
+    pub has_skin: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoneView {
+    pub length: f32,
+    pub has_dynamics: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct SoftBodyView {
     pub stiffness: f32,
     pub damping: f32,
@@ -82,6 +116,22 @@ pub struct SoftBodyView {
     pub anchor_stiffness: f32,
     pub gravity_scale: f32,
     pub inertia_scale: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoneDynamicsView {
+    pub chain_length: u32,
+    pub stiffness: f32,
+    pub damping: f32,
+    pub gravity_scale: f32,
+    pub inertia_scale: f32,
+    pub angle_limit_deg: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipMaskView {
+    pub source_id: String,
+    pub invert: bool,
 }
 
 /// Snapshot of the currently selected node for the Properties panel.
@@ -94,9 +144,16 @@ pub struct SelectedInspector {
     pub locked: bool,
     pub character: Option<CharacterPropsView>,
     pub transform: Option<TransformView>,
-    pub sprite_draw_order: Option<i32>,
+    pub sprite: Option<SpriteView>,
+    pub bone: Option<BoneView>,
     pub soft_body: Option<SoftBodyView>,
+    pub bone_dynamics: Option<BoneDynamicsView>,
+    pub clip_mask: Option<ClipMaskView>,
     pub can_delete: bool,
+    pub can_move_up: bool,
+    pub can_move_down: bool,
+    pub can_outdent: bool,
+    pub can_indent: bool,
 }
 
 /// Visual geometry extracted from the current `Project` for Edit-mode overlays.
@@ -106,11 +163,15 @@ pub struct EditOverlayData {
     pub origin: Vec2,
     /// World-space line segments for bones: `(start, tip, selected)`.
     pub bones: Vec<(Vec2, Vec2, bool)>,
-    /// World-space triangle wireframe edges of the selected sprite, if any.
+    /// World-space triangle wireframe edges of the active sprite, if any.
     pub selected_wireframe: Vec<(Vec2, Vec2)>,
+    /// World-space vertices of the active sprite `(world_pos, optional_pin_weight)`.
+    pub selected_vertices: Vec<(Vec2, Option<f32>)>,
     /// World-space origin point of the selected node, if transformable.
     pub selected_origin: Option<Vec2>,
-    /// World-space AABB `(min, max)` of the selected sprite, if any.
+    /// World-space tip handle of the selected bone, if a bone is selected.
+    pub selected_bone_tip: Option<Vec2>,
+    /// World-space AABB `(min, max)` of the active sprite, if any.
     pub selected_bounds: Option<(Vec2, Vec2)>,
 }
 
@@ -120,6 +181,9 @@ pub struct EditorSession {
     dirty: bool,
     selected: Option<NodePath>,
     mode: EditorMode,
+    tool: EditTool,
+    pin_brush_radius: f32,
+    pin_brush_value: f32,
     undo_stack: Vec<Project>,
     redo_stack: Vec<Project>,
     last_merge: Option<(UndoMergeKey, Instant)>,
@@ -138,6 +202,9 @@ impl EditorSession {
             dirty: false,
             selected: Some(NodePath::root()),
             mode: EditorMode::Edit,
+            tool: EditTool::Select,
+            pin_brush_radius: 32.0,
+            pin_brush_value: 1.0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             last_merge: None,
@@ -157,6 +224,9 @@ impl EditorSession {
             dirty: false,
             selected: Some(NodePath::root()),
             mode: EditorMode::Edit,
+            tool: EditTool::Select,
+            pin_brush_radius: 32.0,
+            pin_brush_value: 1.0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             last_merge: None,
@@ -212,6 +282,27 @@ impl EditorSession {
         self.mode
     }
 
+    pub fn tool(&self) -> EditTool {
+        self.tool
+    }
+
+    pub fn set_tool(&mut self, tool: EditTool) {
+        self.tool = tool;
+    }
+
+    pub fn pin_brush_radius(&self) -> f32 {
+        self.pin_brush_radius
+    }
+
+    pub fn pin_brush_value(&self) -> f32 {
+        self.pin_brush_value
+    }
+
+    pub fn set_pin_brush(&mut self, radius: f32, value: f32) {
+        self.pin_brush_radius = radius.clamp(4.0, 256.0);
+        self.pin_brush_value = value.clamp(0.0, 1.0);
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -264,8 +355,8 @@ impl EditorSession {
         self.push_undo_snapshot();
     }
 
-    /// Coalesces rapid continuous edits (such as scrubbing a `NumberInput`) to
-    /// the same property into a single undo step so one Undo reverts the whole drag.
+    /// Coalesces rapid continuous edits (such as scrubbing a `NumberInput` or
+    /// dragging on the viewport) into a single undo step.
     fn record_undo_mergeable(&mut self, key: UndoMergeKey) {
         let now = Instant::now();
         let should_merge = self
@@ -321,7 +412,9 @@ impl EditorSession {
     }
 
     pub fn replace_with_new(&mut self) {
+        let next_rev = self.revision + 1;
         *self = Self::new_blank();
+        self.revision = next_rev;
     }
 
     pub fn replace_with_open(&mut self, path: &Path) -> Result<()> {
@@ -427,6 +520,35 @@ impl EditorSession {
         }
     }
 
+    pub fn select_path(&mut self, path: NodePath) {
+        if self.node_at(&path).is_some() {
+            self.selected = Some(path);
+            self.last_merge = None;
+        }
+    }
+
+    /// Returns the `Rig` path of the active sprite (either the selected node
+    /// itself if it is a `Sprite`, or its parent if a `SoftBody`/`Skin`/`ClipMask`
+    /// child of a `Sprite` is selected).
+    fn active_sprite_rig_path(&self) -> Option<Vec<usize>> {
+        let NodePath::Rig(indices) = self.selected.as_ref()? else {
+            return None;
+        };
+        let node = walk_node(&self.project.rig, indices)?;
+        if matches!(node.kind, Kind::Sprite(_)) {
+            return Some(indices.clone());
+        }
+        if indices.len() >= 2 {
+            let parent = &indices[..indices.len() - 1];
+            if walk_node(&self.project.rig, parent)
+                .is_some_and(|p| matches!(p.kind, Kind::Sprite(_)))
+            {
+                return Some(parent.to_vec());
+            }
+        }
+        None
+    }
+
     pub fn selected_inspector(&self) -> Option<SelectedInspector> {
         let path = self.selected.as_ref()?;
         let node = self.node_at(path)?;
@@ -447,8 +569,29 @@ impl EditorSession {
             scale_y: n.scale_y,
             opacity: n.opacity,
         });
-        let sprite_draw_order = match &node.kind {
-            Kind::Sprite(s) => Some(s.draw_order),
+        let sprite = match &node.kind {
+            Kind::Sprite(s) => Some(SpriteView {
+                draw_order: s.draw_order,
+                blend_mode: s.blend_mode,
+                vertex_count: node
+                    .get_accessor(Sprite::KEY_POSITIONS)
+                    .map_or(0, |a| a.count),
+                has_soft_body: node
+                    .children
+                    .iter()
+                    .any(|c| matches!(c.kind, Kind::SoftBody(_))),
+                has_skin: node.children.iter().any(|c| matches!(c.kind, Kind::Skin(_))),
+            }),
+            _ => None,
+        };
+        let bone = match &node.kind {
+            Kind::Bone(b) => Some(BoneView {
+                length: b.length,
+                has_dynamics: node
+                    .children
+                    .iter()
+                    .any(|c| matches!(c.kind, Kind::BoneDynamics(_))),
+            }),
             _ => None,
         };
         let soft_body = match &node.kind {
@@ -462,7 +605,28 @@ impl EditorSession {
             }),
             _ => None,
         };
+        let bone_dynamics = match &node.kind {
+            Kind::BoneDynamics(d) => Some(BoneDynamicsView {
+                chain_length: d.chain_length,
+                stiffness: d.stiffness,
+                damping: d.damping,
+                gravity_scale: d.gravity_scale,
+                inertia_scale: d.inertia_scale,
+                angle_limit_deg: d.angle_limit.to_degrees(),
+            }),
+            _ => None,
+        };
+        let clip_mask = match &node.kind {
+            Kind::ClipMask(m) => Some(ClipMaskView {
+                source_id: node.get_ref(ClipMask::KEY_SOURCE).unwrap_or("").to_string(),
+                invert: m.invert,
+            }),
+            _ => None,
+        };
+
         let can_delete = !matches!(path, NodePath::Rig(v) if v.is_empty());
+        let (can_move_up, can_move_down, can_outdent, can_indent) = self.hierarchy_capabilities(path);
+
         Some(SelectedInspector {
             id: node.id.clone(),
             name: node.name.clone(),
@@ -471,10 +635,38 @@ impl EditorSession {
             locked: node.locked,
             character,
             transform,
-            sprite_draw_order,
+            sprite,
+            bone,
             soft_body,
+            bone_dynamics,
+            clip_mask,
             can_delete,
+            can_move_up,
+            can_move_down,
+            can_outdent,
+            can_indent,
         })
+    }
+
+    fn hierarchy_capabilities(&self, path: &NodePath) -> (bool, bool, bool, bool) {
+        let NodePath::Rig(indices) = path else {
+            return (false, false, false, false);
+        };
+        let Some((&idx, parent_idx)) = indices.split_last() else {
+            return (false, false, false, false);
+        };
+        let Some(parent) = walk_node(&self.project.rig, parent_idx) else {
+            return (false, false, false, false);
+        };
+        let node = &parent.children[idx];
+        let is_spatial = matches!(node.kind, Kind::Node(_) | Kind::Sprite(_) | Kind::Bone(_));
+        let can_up = idx > 0;
+        let can_down = idx + 1 < parent.children.len();
+        let can_outdent = is_spatial && !parent_idx.is_empty();
+        let can_indent = is_spatial
+            && idx > 0
+            && is_spatial_container(&parent.children[idx - 1].kind);
+        (can_up, can_down, can_outdent, can_indent)
     }
 
     pub fn set_selected_name(&mut self, name: String) -> bool {
@@ -587,22 +779,45 @@ impl EditorSession {
         true
     }
 
-    pub fn set_selected_sprite_draw_order(&mut self, draw_order: i32) -> bool {
+    pub fn set_selected_sprite_props(&mut self, draw_order: i32, blend_mode: BlendMode) -> bool {
         let Some(path) = self.selected.clone() else {
             return false;
         };
         let unchanged = self.node_at(&path).is_none_or(|n| match &n.kind {
-            Kind::Sprite(s) => s.draw_order == draw_order,
+            Kind::Sprite(s) => s.draw_order == draw_order && s.blend_mode == blend_mode,
             _ => true,
         });
         if unchanged {
             return false;
         }
-        self.record_undo_mergeable(UndoMergeKey::DrawOrder(path.clone()));
+        self.record_undo_mergeable(UndoMergeKey::SpriteProps(path.clone()));
         if let Some(node) = self.node_at_mut(&path)
             && let Kind::Sprite(s) = &mut node.kind
         {
             s.draw_order = draw_order;
+            s.blend_mode = blend_mode;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_bone_length(&mut self, length: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let length = length.clamp(1.0, 2000.0);
+        let unchanged = self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::Bone(b) => (b.length - length).abs() < 1e-4,
+            _ => true,
+        });
+        if unchanged {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::BoneLength(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::Bone(b) = &mut node.kind
+        {
+            b.length = length;
         }
         self.mark_mutated();
         true
@@ -650,28 +865,88 @@ impl EditorSession {
         true
     }
 
-    /// Adds a new `Node` under the selected transformable container (or under the
-    /// root `Character` if the selection cannot parent a `Node`), and selects it.
+    pub fn set_selected_bone_dynamics(
+        &mut self,
+        chain_length: u32,
+        stiffness: f32,
+        damping: f32,
+        gravity_scale: f32,
+        inertia_scale: f32,
+        angle_limit_deg: f32,
+    ) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let chain_length = chain_length.clamp(1, 64);
+        let angle_limit = angle_limit_deg.clamp(0.0, 180.0).to_radians();
+        let unchanged = self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::BoneDynamics(d) => {
+                d.chain_length == chain_length
+                    && (d.stiffness - stiffness).abs() < 1e-4
+                    && (d.damping - damping).abs() < 1e-4
+                    && (d.gravity_scale - gravity_scale).abs() < 1e-4
+                    && (d.inertia_scale - inertia_scale).abs() < 1e-4
+                    && (d.angle_limit - angle_limit).abs() < 1e-4
+            }
+            _ => true,
+        });
+        if unchanged {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::BoneDynamics(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::BoneDynamics(d) = &mut node.kind
+        {
+            d.chain_length = chain_length;
+            d.stiffness = stiffness;
+            d.damping = damping;
+            d.gravity_scale = gravity_scale;
+            d.inertia_scale = inertia_scale;
+            d.angle_limit = angle_limit;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_clip_mask_invert(&mut self, invert: bool) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let unchanged = self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::ClipMask(m) => m.invert == invert,
+            _ => true,
+        });
+        if unchanged {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::ClipMask(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::ClipMask(m) = &mut node.kind
+        {
+            m.invert = invert;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    fn spatial_parent_rig_indices(&self) -> Vec<usize> {
+        match &self.selected {
+            Some(NodePath::Rig(indices))
+                if walk_node(&self.project.rig, indices)
+                    .is_some_and(|n| is_spatial_container(&n.kind)) =>
+            {
+                indices.clone()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Adds a new `Node` under the selected spatial container (or root `Character`).
     pub fn add_node(&mut self) -> NodePath {
         self.record_undo();
-        let target_parent = match &self.selected {
-            Some(path @ NodePath::Rig(_))
-                if self.node_at(path).is_some_and(|n| {
-                    matches!(
-                        n.kind,
-                        Kind::Character(_) | Kind::Node(_) | Kind::Sprite(_) | Kind::Bone(_)
-                    )
-                }) =>
-            {
-                path.clone()
-            }
-            _ => NodePath::root(),
-        };
+        let mut indices = self.spatial_parent_rig_indices();
         let id = self.project.generate_id("node");
         let child = ProjectNode::new(&id, &id, Kind::Node(Node::default()));
-        let NodePath::Rig(mut indices) = target_parent else {
-            unreachable!("target_parent is always in Rig");
-        };
         let parent = walk_node_mut(&mut self.project.rig, &indices).expect("valid rig parent");
         let new_index = parent.children.len();
         parent.children.push(child);
@@ -683,6 +958,516 @@ impl EditorSession {
         new_path
     }
 
+    /// Adds a new `Bone` under the selected spatial container (starting at the
+    /// parent bone's tip when nested under a `Bone`, or at canvas center under root).
+    pub fn add_bone(&mut self) -> NodePath {
+        self.record_undo();
+        let mut indices = self.spatial_parent_rig_indices();
+        let id = self.project.generate_id("bone");
+        let (x, y, rotation) = match walk_node(&self.project.rig, &indices).map(|n| &n.kind) {
+            Some(Kind::Bone(parent_bone)) => (parent_bone.length, 0.0, 0.0),
+            Some(Kind::Character(c)) => (c.width * 0.5, c.height * 0.5, -std::f32::consts::FRAC_PI_2),
+            _ => (0.0, 0.0, 0.0),
+        };
+        let bone = ProjectNode::new(
+            &id,
+            &id,
+            Kind::Bone(Bone {
+                node: NodeProps {
+                    x,
+                    y,
+                    rotation,
+                    ..NodeProps::default()
+                },
+                length: 60.0,
+            }),
+        );
+        let parent = walk_node_mut(&mut self.project.rig, &indices).expect("valid rig parent");
+        let new_index = parent.children.len();
+        parent.children.push(bone);
+        indices.push(new_index);
+        let new_path = NodePath::Rig(indices);
+        self.selected = Some(new_path.clone());
+        self.mark_mutated();
+        self.set_status(format!("Added bone `{id}`"));
+        new_path
+    }
+
+    /// Imports an image file (PNG/JPEG) into the project as a `Texture` + textured
+    /// `Sprite` with a quad mesh centered at the canvas (or local origin).
+    pub fn import_image_sprite(&mut self, image_path: &Path) -> Result<NodePath> {
+        let raw = std::fs::read(image_path)
+            .with_context(|| format!("reading {}", image_path.display()))?;
+        let decoded = image::load_from_memory(&raw)
+            .with_context(|| format!("decoding image {}", image_path.display()))?;
+        let (w, h) = (decoded.width() as f32, decoded.height() as f32);
+
+        // Keep PNG bytes verbatim; re-encode other image formats (e.g. JPEG) as PNG.
+        let png_bytes = if raw.starts_with(b"\x89PNG\r\n\x1a\n") {
+            raw
+        } else {
+            let mut buf = Vec::new();
+            decoded
+                .to_rgba8()
+                .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+                .context("encoding imported image as PNG")?;
+            buf
+        };
+
+        let stem = image_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(sanitize_slug)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "part".into());
+
+        self.record_undo();
+        let tex_id = self.project.generate_id(&format!("tex-{stem}"));
+        let sprite_id = self.project.generate_id(&stem);
+        let tex_rel = unique_texture_path(&self.project, &stem);
+        let bin_rel = format!("meshes/{sprite_id}.bin");
+
+        self.project.textures.insert(tex_rel.clone(), png_bytes);
+        let tex_node = ProjectNode::new(
+            &tex_id,
+            &stem,
+            Kind::Texture(Texture { source: tex_rel }),
+        );
+        // Place textures near the top of the Character's children.
+        let tex_insert_pos = self
+            .project
+            .rig
+            .children
+            .iter()
+            .take_while(|c| matches!(c.kind, Kind::Texture(_)))
+            .count();
+
+        let mut parent_indices = self.spatial_parent_rig_indices();
+        // Account for the Texture insertion shifting top-level rig indices at/after tex_insert_pos.
+        if let Some(first) = parent_indices.first_mut()
+            && *first >= tex_insert_pos
+        {
+            *first += 1;
+        }
+        self.project.rig.children.insert(tex_insert_pos, tex_node);
+
+        let (x, y) = if parent_indices.is_empty() {
+            let c = self.canvas_size();
+            (c.x * 0.5, c.y * 0.5)
+        } else {
+            (0.0, 0.0)
+        };
+        let (positions, uvs, triangles) = build_grid_mesh(Vec2::new(-w * 0.5, -h * 0.5), Vec2::new(w, h), 1, 1);
+
+        let mut sprite = ProjectNode::new(
+            &sprite_id,
+            &stem,
+            Kind::Sprite(Sprite {
+                node: NodeProps {
+                    x,
+                    y,
+                    ..NodeProps::default()
+                },
+                ..Sprite::default()
+            }),
+        );
+        sprite.set_ref(Sprite::KEY_TEXTURE, &tex_id);
+        sprite.set_accessor(Sprite::KEY_POSITIONS, AccessorData::from_vec2(&bin_rel, &positions));
+        sprite.set_accessor(Sprite::KEY_UVS, AccessorData::from_vec2(&bin_rel, &uvs));
+        sprite.set_accessor(Sprite::KEY_TRIANGLES, AccessorData::from_u16(&bin_rel, &triangles));
+
+        let parent = walk_node_mut(&mut self.project.rig, &parent_indices).expect("valid parent");
+        let new_index = parent.children.len();
+        parent.children.push(sprite);
+        parent_indices.push(new_index);
+        let new_path = NodePath::Rig(parent_indices);
+        self.selected = Some(new_path.clone());
+        self.mark_mutated();
+        self.set_status(format!("Imported `{stem}` ({w:.0}x{h:.0})"));
+        Ok(new_path)
+    }
+
+    /// Subdivides the active sprite's mesh into a `cols x rows` regular grid,
+    /// updating any attached `SoftBody` pin weights and `Skin` bone weights.
+    pub fn subdivide_selected_sprite(&mut self, cols: u32, rows: u32) -> bool {
+        let Some(sprite_path) = self.active_sprite_rig_path() else {
+            return false;
+        };
+        let cols = cols.clamp(1, 32);
+        let rows = rows.clamp(1, 32);
+        let Some(sprite) = walk_node(&self.project.rig, &sprite_path) else {
+            return false;
+        };
+        let Some(pos_acc) = sprite.get_accessor(Sprite::KEY_POSITIONS) else {
+            return false;
+        };
+        let old_pts = pos_acc.as_vec2();
+        let Some(&first) = old_pts.first() else {
+            return false;
+        };
+        let (mut min_p, mut max_p) = (first, first);
+        for &p in &old_pts[1..] {
+            min_p = min_p.min(p);
+            max_p = max_p.max(p);
+        }
+        let size = (max_p - min_p).max(Vec2::splat(1.0));
+        let bin_file = pos_acc.file.clone();
+        let has_skin = sprite.children.iter().any(|c| matches!(c.kind, Kind::Skin(_)));
+
+        let (positions, uvs, triangles) = build_grid_mesh(min_p, size, cols, rows);
+        let pins: Vec<f32> = uvs.iter().map(|uv| uv.y.powf(1.5).max(0.1)).collect();
+
+        self.record_undo();
+        if let Some(sprite) = walk_node_mut(&mut self.project.rig, &sprite_path) {
+            sprite.set_accessor(
+                Sprite::KEY_POSITIONS,
+                AccessorData::from_vec2(&bin_file, &positions),
+            );
+            sprite.set_accessor(Sprite::KEY_UVS, AccessorData::from_vec2(&bin_file, &uvs));
+            sprite.set_accessor(
+                Sprite::KEY_TRIANGLES,
+                AccessorData::from_u16(&bin_file, &triangles),
+            );
+            for child in &mut sprite.children {
+                if matches!(child.kind, Kind::SoftBody(_)) {
+                    child.set_accessor(
+                        SoftBody::KEY_PIN_WEIGHTS,
+                        AccessorData::from_f32(&bin_file, &pins),
+                    );
+                }
+            }
+        }
+        if has_skin {
+            let _ = self.recompute_skin_for_sprite(&sprite_path);
+        }
+        self.mark_mutated();
+        self.set_status(format!(
+            "Subdivided mesh to {cols}x{rows} ({} vertices)",
+            positions.len()
+        ));
+        true
+    }
+
+    /// Attaches a `SoftBody` to the selected `Sprite` (if it doesn't already have one).
+    pub fn add_soft_body_to_selected(&mut self) -> Option<NodePath> {
+        let sprite_path = self.active_sprite_rig_path()?;
+        let sprite = walk_node(&self.project.rig, &sprite_path)?;
+        if sprite.children.iter().any(|c| matches!(c.kind, Kind::SoftBody(_))) {
+            self.set_error("Sprite already has a SoftBody");
+            return None;
+        }
+        let uv_acc = sprite.get_accessor(Sprite::KEY_UVS)?;
+        let pins: Vec<f32> = uv_acc
+            .as_vec2()
+            .iter()
+            .map(|uv| uv.y.powf(1.5).max(0.1))
+            .collect();
+        let bin_file = uv_acc.file.clone();
+
+        self.record_undo();
+        let id = self.project.generate_id("softbody");
+        let mut sb = ProjectNode::new(
+            &id,
+            "sway",
+            Kind::SoftBody(SoftBody {
+                stiffness: 0.6,
+                damping: 0.985,
+                iterations: 6,
+                anchor_stiffness: 16.0,
+                gravity_scale: 0.0,
+                inertia_scale: 1.0,
+                ..SoftBody::default()
+            }),
+        );
+        sb.set_accessor(
+            SoftBody::KEY_PIN_WEIGHTS,
+            AccessorData::from_f32(&bin_file, &pins),
+        );
+
+        let mut child_path = sprite_path;
+        let parent = walk_node_mut(&mut self.project.rig, &child_path)?;
+        let idx = parent.children.len();
+        parent.children.push(sb);
+        child_path.push(idx);
+        let path = NodePath::Rig(child_path);
+        self.selected = Some(path.clone());
+        self.mark_mutated();
+        self.set_status("Added SoftBody (use Pin Paint tool to adjust weights)");
+        Some(path)
+    }
+
+    /// Attaches a `BoneDynamics` spring chain to the selected `Bone`.
+    pub fn add_bone_dynamics_to_selected(&mut self) -> Option<NodePath> {
+        let Some(NodePath::Rig(mut bone_path)) = self.selected.clone() else {
+            return None;
+        };
+        let bone = walk_node(&self.project.rig, &bone_path)?;
+        if !matches!(bone.kind, Kind::Bone(_)) {
+            return None;
+        }
+        if bone
+            .children
+            .iter()
+            .any(|c| matches!(c.kind, Kind::BoneDynamics(_)))
+        {
+            self.set_error("Bone already has BoneDynamics");
+            return None;
+        }
+        // Count contiguous child bone chain starting from this bone.
+        let mut chain_len = 1u32;
+        let mut cursor = bone;
+        while let Some(next_bone) = cursor.children.iter().find(|c| matches!(c.kind, Kind::Bone(_))) {
+            chain_len += 1;
+            cursor = next_bone;
+        }
+
+        self.record_undo();
+        let id = self.project.generate_id("dynamics");
+        let bd = ProjectNode::new(
+            &id,
+            "sway",
+            Kind::BoneDynamics(BoneDynamics {
+                chain_length: chain_len,
+                ..BoneDynamics::default()
+            }),
+        );
+        let parent = walk_node_mut(&mut self.project.rig, &bone_path)?;
+        let idx = parent.children.len();
+        parent.children.push(bd);
+        bone_path.push(idx);
+        let path = NodePath::Rig(bone_path);
+        self.selected = Some(path.clone());
+        self.mark_mutated();
+        self.set_status(format!("Added BoneDynamics (chain length {chain_len})"));
+        Some(path)
+    }
+
+    /// Auto-binds the active `Sprite` to all `Bone`s in the rig using smooth
+    /// inverse-distance weights (up to 4 nearest bones per vertex).
+    pub fn auto_bind_skin_to_selected(&mut self) -> Result<NodePath> {
+        let Some(sprite_path) = self.active_sprite_rig_path() else {
+            bail!("select a Sprite first");
+        };
+        let bones = self.collect_rig_bones();
+        if bones.is_empty() {
+            bail!("add at least one Bone before binding a Skin");
+        }
+        self.record_undo();
+        let skin_path = self.recompute_skin_for_sprite(&sprite_path)?;
+        self.selected = Some(skin_path.clone());
+        self.mark_mutated();
+        self.set_status(format!("Bound Skin to {} bone(s)", bones.len()));
+        Ok(skin_path)
+    }
+
+    fn recompute_skin_for_sprite(&mut self, sprite_path: &[usize]) -> Result<NodePath> {
+        // Ensure every bone has a non-empty stable ID so SkinBone can reference it.
+        let mut bone_paths_needing_id = Vec::new();
+        collect_bones_missing_id(&self.project.rig, &mut Vec::new(), &mut bone_paths_needing_id);
+        for bpath in bone_paths_needing_id {
+            let new_id = self.project.generate_id("bone");
+            if let Some(b) = walk_node_mut(&mut self.project.rig, &bpath) {
+                b.id = new_id;
+            }
+        }
+
+        let bones = self.collect_rig_bones();
+        if bones.is_empty() {
+            bail!("no bones in rig");
+        }
+        let sprite_world = self.world_transform_of_rig_path(sprite_path);
+        let sprite = walk_node(&self.project.rig, sprite_path).context("sprite missing")?;
+        let pos_acc = sprite
+            .get_accessor(Sprite::KEY_POSITIONS)
+            .context("sprite has no positions")?;
+        let bin_file = pos_acc.file.clone();
+        let local_pts = pos_acc.as_vec2();
+
+        let mut bone_indices = Vec::with_capacity(local_pts.len());
+        let mut weights = Vec::with_capacity(local_pts.len());
+
+        for pt in local_pts {
+            let wp = sprite_world.transform_point2(pt);
+            let mut scored: Vec<(usize, f32)> = bones
+                .iter()
+                .enumerate()
+                .map(|(idx, (_, start, tip))| {
+                    let d = point_to_segment_distance(wp, *start, *tip);
+                    (idx, 1.0 / (d * d + 16.0))
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+            scored.truncate(4);
+            let sum: f32 = scored.iter().map(|(_, w)| *w).sum();
+            let mut idx4 = [0u8; 4];
+            let mut w4 = [0u8; 4];
+            let mut assigned = 0u16;
+            for (slot, &(b_idx, raw_w)) in scored.iter().enumerate() {
+                idx4[slot] = b_idx.min(255) as u8;
+                let norm = if sum > 0.0 { raw_w / sum } else { 0.0 };
+                let q = (norm * 255.0).round() as u16;
+                w4[slot] = q.min(255) as u8;
+                assigned += u16::from(w4[slot]);
+            }
+            // Adjust primary bone so weights sum to 255 cleanly.
+            if assigned != 255 && !scored.is_empty() {
+                let diff = 255i32 - i32::from(assigned);
+                w4[0] = (i32::from(w4[0]) + diff).clamp(0, 255) as u8;
+            }
+            bone_indices.push(idx4);
+            weights.push(w4);
+        }
+
+        let mut skin_node = ProjectNode::new("", "skin", Kind::Skin(Skin::default()));
+        skin_node.set_accessor(
+            Skin::KEY_BONE_INDICES,
+            AccessorData::from_u8x4(&bin_file, &bone_indices, false),
+        );
+        skin_node.set_accessor(
+            Skin::KEY_WEIGHTS,
+            AccessorData::from_u8x4(&bin_file, &weights, true),
+        );
+        for (bone_id, _, _) in &bones {
+            let mut sb = ProjectNode::new("", "", Kind::SkinBone(SkinBone::default()));
+            sb.set_ref(SkinBone::KEY_BONE, bone_id);
+            skin_node.children.push(sb);
+        }
+
+        let sprite_mut = walk_node_mut(&mut self.project.rig, sprite_path).context("sprite missing")?;
+        let mut skin_rig_path = sprite_path.to_vec();
+        if let Some(existing) = sprite_mut
+            .children
+            .iter()
+            .position(|c| matches!(c.kind, Kind::Skin(_)))
+        {
+            sprite_mut.children[existing] = skin_node;
+            skin_rig_path.push(existing);
+        } else {
+            let idx = sprite_mut.children.len();
+            sprite_mut.children.push(skin_node);
+            skin_rig_path.push(idx);
+        }
+        Ok(NodePath::Rig(skin_rig_path))
+    }
+
+    /// Attaches a `ClipMask` referencing the first other `Sprite` in the rig.
+    pub fn add_clip_mask_to_selected(&mut self) -> Option<NodePath> {
+        let sprite_path = self.active_sprite_rig_path()?;
+        let self_id = walk_node(&self.project.rig, &sprite_path)?.id.clone();
+        let mut other_sprite_id = None;
+        find_first_other_sprite(&self.project.rig, &self_id, &mut other_sprite_id);
+        let Some(source_id) = other_sprite_id else {
+            self.set_error("Need another Sprite with an ID to use as a ClipMask");
+            return None;
+        };
+        self.record_undo();
+        let mut mask = ProjectNode::new("", "clip", Kind::ClipMask(ClipMask::default()));
+        mask.set_ref(ClipMask::KEY_SOURCE, &source_id);
+        let mut child_path = sprite_path;
+        let parent = walk_node_mut(&mut self.project.rig, &child_path)?;
+        let idx = parent.children.len();
+        parent.children.push(mask);
+        child_path.push(idx);
+        let path = NodePath::Rig(child_path);
+        self.selected = Some(path.clone());
+        self.mark_mutated();
+        self.set_status(format!("Added ClipMask from `{source_id}`"));
+        Some(path)
+    }
+
+    /// Moves the selected rig node up (`-1`) or down (`+1`) among its siblings.
+    pub fn move_selected_sibling(&mut self, delta: isize) -> bool {
+        let Some(NodePath::Rig(mut indices)) = self.selected.clone() else {
+            return false;
+        };
+        let Some((&idx, parent_idx)) = indices.split_last() else {
+            return false;
+        };
+        let target = idx as isize + delta;
+        let Some(parent) = walk_node(&self.project.rig, parent_idx) else {
+            return false;
+        };
+        if target < 0 || (target as usize) >= parent.children.len() {
+            return false;
+        }
+        let target = target as usize;
+        self.record_undo();
+        let parent_mut = walk_node_mut(&mut self.project.rig, parent_idx).expect("parent exists");
+        parent_mut.children.swap(idx, target);
+        *indices.last_mut().unwrap() = target;
+        self.selected = Some(NodePath::Rig(indices));
+        self.mark_mutated();
+        true
+    }
+
+    /// Reparents the selected spatial node into its immediately preceding sibling
+    /// (`indent = true`) or up one level to its grandparent (`indent = false`),
+    /// preserving its world transform so it stays stationary on canvas.
+    pub fn reparent_selected_step(&mut self, indent: bool) -> bool {
+        let Some(NodePath::Rig(indices)) = self.selected.clone() else {
+            return false;
+        };
+        let Some((&idx, parent_idx)) = indices.split_last() else {
+            return false;
+        };
+        let Some(node) = walk_node(&self.project.rig, &indices) else {
+            return false;
+        };
+        if !matches!(node.kind, Kind::Node(_) | Kind::Sprite(_) | Kind::Bone(_)) {
+            return false;
+        }
+
+        let target_parent_path: Vec<usize> = if indent {
+            if idx == 0 {
+                return false;
+            }
+            let mut p = parent_idx.to_vec();
+            p.push(idx - 1);
+            if !walk_node(&self.project.rig, &p)
+                .is_some_and(|n| is_spatial_container(&n.kind))
+            {
+                return false;
+            }
+            p
+        } else {
+            if parent_idx.is_empty() {
+                return false;
+            }
+            parent_idx[..parent_idx.len() - 1].to_vec()
+        };
+
+        let old_world = self.world_transform_of_rig_path(&indices);
+        let new_parent_world = self.world_transform_of_rig_path(&target_parent_path);
+
+        self.record_undo();
+        let mut removed = walk_node_mut(&mut self.project.rig, parent_idx)
+            .expect("parent exists")
+            .children
+            .remove(idx);
+
+        // Preserve world position/rotation/scale in the new parent's local space.
+        let rel = new_parent_world.inverse() * old_world;
+        if let Some(props) = node_props_mut(&mut removed.kind) {
+            let (scale, angle, translation) = decompose_affine2(rel);
+            props.x = translation.x;
+            props.y = translation.y;
+            props.rotation = angle;
+            props.scale_x = scale.x;
+            props.scale_y = scale.y;
+        }
+
+        let new_parent =
+            walk_node_mut(&mut self.project.rig, &target_parent_path).expect("target parent");
+        let new_idx = new_parent.children.len();
+        new_parent.children.push(removed);
+        let mut new_path = target_parent_path;
+        new_path.push(new_idx);
+        self.selected = Some(NodePath::Rig(new_path));
+        self.mark_mutated();
+        self.set_status(if indent { "Nested under sibling" } else { "Moved up one level" });
+        true
+    }
+
     /// Deletes the currently selected node (unless it is the root `Character`).
     pub fn delete_selected(&mut self) -> bool {
         let Some(path) = self.selected.clone() else {
@@ -691,11 +1476,11 @@ impl EditorSession {
         match path {
             NodePath::Rig(indices) => {
                 let Some((&last, parent_indices)) = indices.split_last() else {
-                    return false; // never delete root Character
+                    return false;
                 };
                 self.record_undo();
-                let parent = walk_node_mut(&mut self.project.rig, parent_indices)
-                    .expect("parent exists");
+                let parent =
+                    walk_node_mut(&mut self.project.rig, parent_indices).expect("parent exists");
                 let removed = parent.children.remove(last);
                 self.selected = Some(NodePath::Rig(parent_indices.to_vec()));
                 self.mark_mutated();
@@ -734,8 +1519,279 @@ impl EditorSession {
         }
     }
 
-    /// Computes Edit-mode overlay geometry (canvas bounds, bones, selected
-    /// sprite wireframe, selected node origin) from the current setup pose.
+    /// Picks the topmost selectable Bone or Sprite under `char_pos`.
+    pub fn pick_at(&self, char_pos: Vec2, zoom: f32) -> Option<NodePath> {
+        let bone_radius = 10.0 / zoom.max(0.1);
+        let mut best_bone: Option<(f32, Vec<usize>)> = None;
+        let mut sprites: Vec<(i32, usize, Vec<usize>, Affine2)> = Vec::new();
+        let mut order_counter = 0usize;
+        collect_pickables(
+            &self.project.rig,
+            Affine2::IDENTITY,
+            &mut Vec::new(),
+            char_pos,
+            bone_radius,
+            &mut best_bone,
+            &mut sprites,
+            &mut order_counter,
+        );
+        if let Some((_, bpath)) = best_bone {
+            return Some(NodePath::Rig(bpath));
+        }
+        // Check sprites front-to-back (higher draw_order first, then later in tree).
+        sprites.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+        for (_, _, spath, world) in sprites {
+            let Some(node) = walk_node(&self.project.rig, &spath) else {
+                continue;
+            };
+            if let (Some(pos_acc), Some(tri_acc)) = (
+                node.get_accessor(Sprite::KEY_POSITIONS),
+                node.get_accessor(Sprite::KEY_TRIANGLES),
+            ) {
+                let pts: Vec<Vec2> = pos_acc
+                    .as_vec2()
+                    .into_iter()
+                    .map(|p| world.transform_point2(p))
+                    .collect();
+                for tri in tri_acc.as_indices().as_chunks::<3>().0 {
+                    let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+                    if a < pts.len()
+                        && b < pts.len()
+                        && c < pts.len()
+                        && point_in_triangle(char_pos, pts[a], pts[b], pts[c])
+                    {
+                        return Some(NodePath::Rig(spath));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Returns whether `char_pos` is over the selected bone's tip handle.
+    pub fn hit_selected_bone_tip(&self, char_pos: Vec2, zoom: f32) -> bool {
+        let Some(tip) = self.edit_overlay().selected_bone_tip else {
+            return false;
+        };
+        char_pos.distance(tip) <= 12.0 / zoom.max(0.1)
+    }
+
+    /// Translates the selected spatial node by `delta_world` in character pixels.
+    pub fn translate_selected_by_world_delta(&mut self, delta_world: Vec2) -> bool {
+        let Some(NodePath::Rig(indices)) = self.selected.clone() else {
+            return false;
+        };
+        if indices.is_empty() {
+            return false;
+        }
+        let Some(node) = walk_node(&self.project.rig, &indices) else {
+            return false;
+        };
+        if node.locked || node.kind.node().is_none() {
+            return false;
+        }
+        let parent_world = self.world_transform_of_rig_path(&indices[..indices.len() - 1]);
+        let local_delta = parent_world.inverse().transform_vector2(delta_world);
+        if local_delta.length_squared() < 1e-8 {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::Transform(NodePath::Rig(indices.clone())));
+        if let Some(node) = walk_node_mut(&mut self.project.rig, &indices)
+            && let Some(props) = node_props_mut(&mut node.kind)
+        {
+            props.x += local_delta.x;
+            props.y += local_delta.y;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    /// Rotates and resizes the selected `Bone` so its tip lands at `char_pos`.
+    pub fn drag_selected_bone_tip(&mut self, char_pos: Vec2) -> bool {
+        let Some(NodePath::Rig(indices)) = self.selected.clone() else {
+            return false;
+        };
+        if indices.is_empty() {
+            return false;
+        }
+        let Some(node) = walk_node(&self.project.rig, &indices) else {
+            return false;
+        };
+        if node.locked || !matches!(node.kind, Kind::Bone(_)) {
+            return false;
+        }
+        let parent_world = self.world_transform_of_rig_path(&indices[..indices.len() - 1]);
+        let tip_in_parent = parent_world.inverse().transform_point2(char_pos);
+        let Some(props) = node.kind.node() else {
+            return false;
+        };
+        let vec = tip_in_parent - Vec2::new(props.x, props.y);
+        let len = vec.length().clamp(2.0, 2000.0);
+        let angle = vec.y.atan2(vec.x);
+
+        self.record_undo_mergeable(UndoMergeKey::BoneTip(NodePath::Rig(indices.clone())));
+        if let Some(node) = walk_node_mut(&mut self.project.rig, &indices)
+            && let Kind::Bone(b) = &mut node.kind
+        {
+            b.node.rotation = angle;
+            b.length = len;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    /// Picks the nearest vertex of the active sprite within screen grab radius.
+    pub fn pick_active_sprite_vertex(&self, char_pos: Vec2, zoom: f32) -> Option<usize> {
+        let sprite_path = self.active_sprite_rig_path()?;
+        let world = self.world_transform_of_rig_path(&sprite_path);
+        let sprite = walk_node(&self.project.rig, &sprite_path)?;
+        if sprite.locked {
+            return None;
+        }
+        let pts = sprite.get_accessor(Sprite::KEY_POSITIONS)?.as_vec2();
+        let max_dist = 12.0 / zoom.max(0.1);
+        pts.iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                let d = world.transform_point2(*p).distance(char_pos);
+                (d <= max_dist).then_some((i, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// Moves a single vertex of the active sprite so it lands at `char_pos`.
+    pub fn move_active_sprite_vertex(&mut self, vertex_idx: usize, char_pos: Vec2) -> bool {
+        let Some(sprite_path) = self.active_sprite_rig_path() else {
+            return false;
+        };
+        let world = self.world_transform_of_rig_path(&sprite_path);
+        let local = world.inverse().transform_point2(char_pos);
+        let Some(sprite) = walk_node(&self.project.rig, &sprite_path) else {
+            return false;
+        };
+        if sprite.locked {
+            return false;
+        }
+        let Some(acc) = sprite.get_accessor(Sprite::KEY_POSITIONS) else {
+            return false;
+        };
+        let mut pts = acc.as_vec2();
+        if vertex_idx >= pts.len() {
+            return false;
+        }
+        let bin_file = acc.file.clone();
+        pts[vertex_idx] = local;
+
+        self.record_undo_mergeable(UndoMergeKey::VertexEdit(
+            NodePath::Rig(sprite_path.clone()),
+            vertex_idx,
+        ));
+        if let Some(sprite) = walk_node_mut(&mut self.project.rig, &sprite_path) {
+            sprite.set_accessor(
+                Sprite::KEY_POSITIONS,
+                AccessorData::from_vec2(&bin_file, &pts),
+            );
+        }
+        self.mark_mutated();
+        true
+    }
+
+    /// Paints `SoftBody.pin_weights` for vertices of the active sprite within
+    /// `radius` (in character pixels) of `char_pos`.
+    pub fn paint_pin_weight_at(
+        &mut self,
+        char_pos: Vec2,
+        radius: f32,
+        target_weight: f32,
+        strength: f32,
+    ) -> bool {
+        let Some(sprite_path) = self.active_sprite_rig_path() else {
+            return false;
+        };
+        let world = self.world_transform_of_rig_path(&sprite_path);
+        let Some(sprite) = walk_node(&self.project.rig, &sprite_path) else {
+            return false;
+        };
+        if sprite.locked {
+            return false;
+        }
+        let Some(pos_acc) = sprite.get_accessor(Sprite::KEY_POSITIONS) else {
+            return false;
+        };
+        let Some(sb_idx) = sprite
+            .children
+            .iter()
+            .position(|c| matches!(c.kind, Kind::SoftBody(_)))
+        else {
+            return false;
+        };
+        let Some(pin_acc) = sprite.children[sb_idx].get_accessor(SoftBody::KEY_PIN_WEIGHTS) else {
+            return false;
+        };
+        let pts = pos_acc.as_vec2();
+        let mut pins = pin_acc.as_f32();
+        if pts.len() != pins.len() {
+            return false;
+        }
+        let bin_file = pin_acc.file.clone();
+        let radius = radius.max(1.0);
+        let target = target_weight.clamp(0.0, 1.0);
+        let mut changed = false;
+
+        for (pt, pin) in pts.iter().zip(&mut pins) {
+            let d = world.transform_point2(*pt).distance(char_pos);
+            if d <= radius {
+                let falloff = 1.0 - (d / radius);
+                let blend = (strength * falloff).clamp(0.0, 1.0);
+                let next = (*pin + (target - *pin) * blend).clamp(0.0, 1.0);
+                if (next - *pin).abs() > 1e-4 {
+                    *pin = next;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return false;
+        }
+
+        self.record_undo_mergeable(UndoMergeKey::PinPaint(NodePath::Rig(sprite_path.clone())));
+        if let Some(sprite) = walk_node_mut(&mut self.project.rig, &sprite_path) {
+            sprite.children[sb_idx].set_accessor(
+                SoftBody::KEY_PIN_WEIGHTS,
+                AccessorData::from_f32(&bin_file, &pins),
+            );
+        }
+        self.mark_mutated();
+        true
+    }
+
+    fn world_transform_of_rig_path(&self, indices: &[usize]) -> Affine2 {
+        let mut world = Affine2::IDENTITY;
+        let mut cur = &self.project.rig;
+        for &i in indices {
+            let Some(next) = cur.children.get(i) else {
+                break;
+            };
+            cur = next;
+            if let Some(p) = cur.kind.node() {
+                world *= Affine2::from_scale_angle_translation(
+                    Vec2::new(p.scale_x, p.scale_y),
+                    p.rotation,
+                    Vec2::new(p.x, p.y),
+                );
+            }
+        }
+        world
+    }
+
+    fn collect_rig_bones(&self) -> Vec<(String, Vec2, Vec2)> {
+        let mut out = Vec::new();
+        collect_bones(&self.project.rig, Affine2::IDENTITY, &mut out);
+        out
+    }
+
+    /// Computes Edit-mode overlay geometry from the current setup pose.
     pub fn edit_overlay(&self) -> EditOverlayData {
         let (canvas, origin) = match &self.project.rig.kind {
             Kind::Character(c) => (
@@ -745,12 +1801,15 @@ impl EditorSession {
             _ => (Vec2::splat(512.0), Vec2::new(0.5, 1.0)),
         };
 
+        let active_sprite = self.active_sprite_rig_path();
         let mut data = EditOverlayData {
             canvas,
             origin,
             bones: Vec::new(),
             selected_wireframe: Vec::new(),
+            selected_vertices: Vec::new(),
             selected_origin: None,
+            selected_bone_tip: None,
             selected_bounds: None,
         };
         let mut path = Vec::new();
@@ -759,9 +1818,202 @@ impl EditorSession {
             Affine2::IDENTITY,
             &mut path,
             self.selected.as_ref(),
+            active_sprite.as_deref(),
             &mut data,
         );
         data
+    }
+}
+
+fn build_grid_mesh(origin: Vec2, size: Vec2, cols: u32, rows: u32) -> (Vec<Vec2>, Vec<Vec2>, Vec<u16>) {
+    let mut positions = Vec::with_capacity(((cols + 1) * (rows + 1)) as usize);
+    let mut uvs = Vec::with_capacity(((cols + 1) * (rows + 1)) as usize);
+    for r in 0..=rows {
+        for c in 0..=cols {
+            let u = c as f32 / cols as f32;
+            let v = r as f32 / rows as f32;
+            positions.push(origin + Vec2::new(u * size.x, v * size.y));
+            uvs.push(Vec2::new(u, v));
+        }
+    }
+    let mut triangles = Vec::with_capacity((cols * rows * 6) as usize);
+    let stride = (cols + 1) as u16;
+    for r in 0..rows as u16 {
+        for c in 0..cols as u16 {
+            let i = r * stride + c;
+            triangles.extend([i, i + 1, i + stride, i + 1, i + stride + 1, i + stride]);
+        }
+    }
+    (positions, uvs, triangles)
+}
+
+fn sanitize_slug(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string()
+}
+
+fn unique_texture_path(project: &Project, stem: &str) -> String {
+    let base = format!("textures/{stem}.png");
+    if !project.textures.contains_key(&base) {
+        return base;
+    }
+    let mut n = 1u64;
+    loop {
+        let candidate = format!("textures/{stem}-{n}.png");
+        if !project.textures.contains_key(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+fn is_spatial_container(kind: &Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Character(_) | Kind::Node(_) | Kind::Sprite(_) | Kind::Bone(_)
+    )
+}
+
+fn decompose_affine2(m: Affine2) -> (Vec2, f32, Vec2) {
+    let sx = m.matrix2.x_axis.length();
+    let sy_mag = m.matrix2.y_axis.length();
+    let det = m.matrix2.determinant();
+    let sy = if det < 0.0 { -sy_mag } else { sy_mag };
+    let angle = m.matrix2.x_axis.y.atan2(m.matrix2.x_axis.x);
+    (Vec2::new(sx, sy), angle, m.translation)
+}
+
+fn point_to_segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let len_sq = ab.length_squared();
+    if len_sq < 1e-6 {
+        return p.distance(a);
+    }
+    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
+}
+
+fn point_in_triangle(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
+    let s1 = (b - a).perp_dot(p - a);
+    let s2 = (c - b).perp_dot(p - b);
+    let s3 = (a - c).perp_dot(p - c);
+    let has_neg = s1 < 0.0 || s2 < 0.0 || s3 < 0.0;
+    let has_pos = s1 > 0.0 || s2 > 0.0 || s3 > 0.0;
+    !(has_neg && has_pos)
+}
+
+fn collect_bones(node: &ProjectNode, parent_world: Affine2, out: &mut Vec<(String, Vec2, Vec2)>) {
+    let world = match node.kind.node() {
+        Some(p) => {
+            parent_world
+                * Affine2::from_scale_angle_translation(
+                    Vec2::new(p.scale_x, p.scale_y),
+                    p.rotation,
+                    Vec2::new(p.x, p.y),
+                )
+        }
+        None => parent_world,
+    };
+    if let Kind::Bone(bone) = &node.kind {
+        let start = world.translation;
+        let tip = world.transform_point2(Vec2::new(bone.length, 0.0));
+        out.push((node.id.clone(), start, tip));
+    }
+    for child in &node.children {
+        collect_bones(child, world, out);
+    }
+}
+
+fn collect_bones_missing_id(node: &ProjectNode, path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+    if matches!(node.kind, Kind::Bone(_)) && node.id.is_empty() {
+        out.push(path.clone());
+    }
+    for (i, child) in node.children.iter().enumerate() {
+        path.push(i);
+        collect_bones_missing_id(child, path, out);
+        path.pop();
+    }
+}
+
+fn find_first_other_sprite(node: &ProjectNode, exclude_id: &str, out: &mut Option<String>) {
+    if out.is_some() {
+        return;
+    }
+    if matches!(node.kind, Kind::Sprite(_)) && !node.id.is_empty() && node.id != exclude_id {
+        *out = Some(node.id.clone());
+        return;
+    }
+    for child in &node.children {
+        find_first_other_sprite(child, exclude_id, out);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_pickables(
+    node: &ProjectNode,
+    parent_world: Affine2,
+    path: &mut Vec<usize>,
+    char_pos: Vec2,
+    bone_radius: f32,
+    best_bone: &mut Option<(f32, Vec<usize>)>,
+    sprites: &mut Vec<(i32, usize, Vec<usize>, Affine2)>,
+    order_counter: &mut usize,
+) {
+    if node.hidden {
+        return;
+    }
+    let world = match node.kind.node() {
+        Some(p) => {
+            parent_world
+                * Affine2::from_scale_angle_translation(
+                    Vec2::new(p.scale_x, p.scale_y),
+                    p.rotation,
+                    Vec2::new(p.x, p.y),
+                )
+        }
+        None => parent_world,
+    };
+
+    if !node.locked {
+        match &node.kind {
+            Kind::Bone(bone) => {
+                let start = world.translation;
+                let tip = world.transform_point2(Vec2::new(bone.length, 0.0));
+                let dist = point_to_segment_distance(char_pos, start, tip);
+                if dist <= bone_radius && best_bone.as_ref().is_none_or(|(d, _)| dist < *d) {
+                    *best_bone = Some((dist, path.clone()));
+                }
+            }
+            Kind::Sprite(sprite) => {
+                *order_counter += 1;
+                sprites.push((sprite.draw_order, *order_counter, path.clone(), world));
+            }
+            _ => {}
+        }
+    }
+
+    for (i, child) in node.children.iter().enumerate() {
+        path.push(i);
+        collect_pickables(
+            child,
+            world,
+            path,
+            char_pos,
+            bone_radius,
+            best_bone,
+            sprites,
+            order_counter,
+        );
+        path.pop();
     }
 }
 
@@ -770,6 +2022,7 @@ fn collect_overlay(
     parent_world: Affine2,
     path: &mut Vec<usize>,
     selected: Option<&NodePath>,
+    active_sprite: Option<&[usize]>,
     out: &mut EditOverlayData,
 ) {
     let world = match node.kind.node() {
@@ -794,17 +2047,29 @@ fn collect_overlay(
             let start = world.translation;
             let tip = world.transform_point2(Vec2::new(bone.length, 0.0));
             out.bones.push((start, tip, is_selected));
+            if is_selected {
+                out.selected_bone_tip = Some(tip);
+            }
         }
-        Kind::Sprite(_) if is_selected => {
+        Kind::Sprite(_) if active_sprite == Some(path.as_slice()) => {
+            let pin_weights = node.children.iter().find_map(|c| {
+                matches!(c.kind, Kind::SoftBody(_))
+                    .then(|| c.get_accessor(SoftBody::KEY_PIN_WEIGHTS).map(|a| a.as_f32()))
+                    .flatten()
+            });
             if let (Some(pos_acc), Some(tri_acc)) = (
-                node.get_accessor(orie_format::Sprite::KEY_POSITIONS),
-                node.get_accessor(orie_format::Sprite::KEY_TRIANGLES),
+                node.get_accessor(Sprite::KEY_POSITIONS),
+                node.get_accessor(Sprite::KEY_TRIANGLES),
             ) {
                 let pts: Vec<Vec2> = pos_acc
                     .as_vec2()
                     .into_iter()
                     .map(|p| world.transform_point2(p))
                     .collect();
+                for (i, &p) in pts.iter().enumerate() {
+                    let pin = pin_weights.as_ref().and_then(|w| w.get(i).copied());
+                    out.selected_vertices.push((p, pin));
+                }
                 if let Some(&first) = pts.first() {
                     let (mut min_p, mut max_p) = (first, first);
                     for &p in &pts[1..] {
@@ -828,12 +2093,12 @@ fn collect_overlay(
 
     for (i, child) in node.children.iter().enumerate() {
         path.push(i);
-        collect_overlay(child, world, path, selected, out);
+        collect_overlay(child, world, path, selected, active_sprite, out);
         path.pop();
     }
 }
 
-fn node_props_mut(kind: &mut Kind) -> Option<&mut orie_format::NodeProps> {
+fn node_props_mut(kind: &mut Kind) -> Option<&mut NodeProps> {
     match kind {
         Kind::Node(n) => Some(&mut n.node),
         Kind::Bone(b) => Some(&mut b.node),
@@ -918,7 +2183,6 @@ mod tests {
         assert!(rows.len() > 20, "face has a rich hierarchy");
         assert_eq!(rows[0].kind, "Character");
 
-        // Select the body sprite and edit its transform.
         let body_row = rows
             .iter()
             .position(|r| r.kind == "Sprite" && r.label == "body")
@@ -934,7 +2198,6 @@ mod tests {
         let after = session.selected_inspector().unwrap();
         assert!((after.transform.unwrap().x - 12.0).abs() < 1e-4);
 
-        // Undo restores the exact previous transform.
         assert!(session.undo());
         assert!(session.can_redo());
         assert_eq!(
@@ -942,11 +2205,9 @@ mod tests {
             before.transform.unwrap().x
         );
 
-        // Redo reapplies it.
         assert!(session.redo());
         assert!((session.selected_inspector().unwrap().transform.unwrap().x - 12.0).abs() < 1e-4);
 
-        // Save to a temp directory and export `.orie`.
         let tmp = std::env::temp_dir().join("orie-editor-session-face");
         let _ = std::fs::remove_dir_all(&tmp);
         session.save_as(&tmp).unwrap();
@@ -978,13 +2239,76 @@ mod tests {
             assert!(session.set_selected_transform(step as f32, 0.0, 0.0, 1.0, 1.0, 1.0));
         }
         assert_eq!(session.selected_inspector().unwrap().transform.unwrap().x, 20.0);
-
-        // One undo reverts the entire continuous scrub back to 0.0.
         assert!(session.undo());
         assert_eq!(session.selected_inspector().unwrap().transform.unwrap().x, 0.0);
-
-        // One redo reapplies the final scrubbed value 20.0.
         assert!(session.redo());
         assert_eq!(session.selected_inspector().unwrap().transform.unwrap().x, 20.0);
+    }
+
+    #[test]
+    fn import_png_subdivide_bind_skin_and_physics_compiles_cleanly() {
+        let png = sample_dir("robot").join("textures/robot.png");
+        let mut session = EditorSession::new_blank();
+
+        // Import PNG sprite.
+        let sprite_path = session.import_image_sprite(&png).unwrap();
+        assert!(session.compile_runtime().is_ok());
+        assert_eq!(session.selected_inspector().unwrap().sprite.unwrap().vertex_count, 4);
+
+        // Subdivide into 4x4 grid (25 vertices) and attach SoftBody + paint pin weights.
+        assert!(session.subdivide_selected_sprite(4, 4));
+        assert_eq!(session.selected_inspector().unwrap().sprite.unwrap().vertex_count, 25);
+        assert!(session.add_soft_body_to_selected().is_some());
+        let first_vert = session.edit_overlay().selected_vertices[0].0;
+        assert!(session.paint_pin_weight_at(first_vert, 40.0, 1.0, 1.0));
+
+        // Add a 2-bone chain with BoneDynamics, then auto-bind Skin on the sprite.
+        session.select_path(NodePath::root());
+        let bone1 = session.add_bone();
+        let _bone2 = session.add_bone();
+        session.select_path(bone1);
+        assert!(session.add_bone_dynamics_to_selected().is_some());
+        assert_eq!(
+            session.selected_inspector().unwrap().bone_dynamics.unwrap().chain_length,
+            2
+        );
+
+        session.select_path(sprite_path);
+        assert!(session.auto_bind_skin_to_selected().is_ok());
+
+        // Everything compiles and steps in the runtime without error!
+        let file = session.compile_runtime().unwrap();
+        let mut ch = file.instantiate();
+        ch.set_host_position(Vec2::new(40.0, 0.0));
+        assert!(ch.advance(1.0 / 60.0));
+    }
+
+    #[test]
+    fn pick_translate_drag_bone_tip_and_reparent_preserve_world_pos() {
+        let png = sample_dir("robot").join("textures/robot.png");
+        let mut session = EditorSession::new_blank();
+
+        let bone_path = session.add_bone();
+        assert!(session.drag_selected_bone_tip(Vec2::new(356.0, 256.0)));
+        assert!((session.selected_inspector().unwrap().bone.unwrap().length - 100.0).abs() < 1e-3);
+
+        // Import sprite under root, translate it, then reparent under the bone.
+        session.select_path(NodePath::root());
+        let sprite_path = session.import_image_sprite(&png).unwrap();
+        assert!(session.translate_selected_by_world_delta(Vec2::new(30.0, -20.0)));
+        let world_before = session.edit_overlay().selected_origin.unwrap();
+
+        // Pick finds the sprite at its center.
+        let picked = session.pick_at(world_before, 1.0);
+        assert_eq!(picked, Some(sprite_path));
+
+        // Move sprite next to bone if needed, then indent under bone -> world pos stays equal!
+        let _ = bone_path;
+        assert!(session.reparent_selected_step(true));
+        let world_after = session.edit_overlay().selected_origin.unwrap();
+        assert!(
+            (world_after - world_before).length() < 1e-2,
+            "world pos shifted on reparent: {world_before:?} -> {world_after:?}"
+        );
     }
 }

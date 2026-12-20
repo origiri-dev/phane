@@ -32,7 +32,7 @@ use orie_format::{
 };
 
 use animation::{AnimationDef, DeformTrack, TrackDef};
-use physics::{SoftBody, SoftBodyDef};
+use physics::{BoneChainLink, BoneDynamics, BoneDynamicsDef, BoneDynamicsParams, SoftBody, SoftBodyDef};
 use reactions::{Action, FollowDef, HitAreaDef, ListenerDef, Shape};
 use state_machine::{InputDef, LayerDef, LayerState};
 
@@ -47,6 +47,7 @@ pub struct File {
     canvas: Vec2,
     origin: Vec2,
     nodes: Vec<NodeDef>,
+    bone_dynamics: Vec<BoneDynamicsDef>,
     sprites: Vec<SpriteDef>,
     animations: Vec<AnimationDef>,
     inputs: Vec<InputDef>,
@@ -164,6 +165,63 @@ impl File {
         let mut setup_world = vec![Affine2::IDENTITY; nodes.len()];
         let mut setup_opacity = vec![1.0; nodes.len()];
         world_transforms(&nodes, &setup, &mut setup_world, &mut setup_opacity);
+
+        // Precompute BoneDynamics chains (first bone -> first child bone -> ...) and descendants.
+        let mut bone_dynamics = Vec::new();
+        for object in &document.objects {
+            let Kind::BoneDynamics(d) = &object.kind else {
+                continue;
+            };
+            let first_obj = object.parent.expect("validated BoneDynamics parent") as usize;
+            let mut links = Vec::new();
+            let mut cur_obj = Some(first_obj);
+            for _ in 0..d.chain_length {
+                let Some(obj_idx) = cur_obj else {
+                    break;
+                };
+                let Kind::Bone(bone) = &document.objects[obj_idx].kind else {
+                    break;
+                };
+                let Some(node_slot) = slot_of[obj_idx] else {
+                    break;
+                };
+                let next_obj = document
+                    .objects
+                    .iter()
+                    .enumerate()
+                    .find(|(_, o)| {
+                        o.parent == Some(obj_idx as ObjectIndex) && matches!(o.kind, Kind::Bone(_))
+                    })
+                    .map(|(i, _)| i);
+                let length = if bone.length > 1e-4 {
+                    bone.length
+                } else if let Some(next_slot) = next_obj.and_then(|i| slot_of[i]) {
+                    let p = nodes[next_slot].setup;
+                    Vec2::new(p.x, p.y).length().max(1.0)
+                } else {
+                    1.0
+                };
+                let descendants = node_descendants(&nodes, node_slot);
+                links.push(BoneChainLink {
+                    node: node_slot,
+                    length,
+                    descendants,
+                });
+                cur_obj = next_obj;
+            }
+            if !links.is_empty() {
+                bone_dynamics.push(BoneDynamicsDef {
+                    links,
+                    params: BoneDynamicsParams {
+                        stiffness: d.stiffness,
+                        damping: d.damping,
+                        gravity_scale: d.gravity_scale,
+                        inertia_scale: d.inertia_scale,
+                        angle_limit: d.angle_limit,
+                    },
+                });
+            }
+        }
 
         let mut sprites = Vec::new();
         for (index, object) in document.objects.iter().enumerate() {
@@ -452,6 +510,7 @@ impl File {
             canvas,
             origin,
             nodes,
+            bone_dynamics,
             sprites,
             animations,
             inputs,
@@ -530,6 +589,20 @@ fn nearest_node(
     None
 }
 
+fn node_descendants(nodes: &[NodeDef], ancestor: usize) -> Vec<usize> {
+    let mut is_desc = vec![false; nodes.len()];
+    let mut out = Vec::new();
+    for (slot, node) in nodes.iter().enumerate().skip(ancestor + 1) {
+        if let Some(p) = node.parent
+            && (p == ancestor || is_desc[p])
+        {
+            is_desc[slot] = true;
+            out.push(slot);
+        }
+    }
+    out
+}
+
 /// World transforms (and opacities) of every node from their local properties;
 /// parents come before children.
 fn world_transforms(
@@ -568,6 +641,7 @@ pub struct Character {
     /// Per sprite: this frame's vertex offsets (blend shapes), in its own space.
     offsets: Vec<Vec<Vec2>>,
     bodies: Vec<Option<SoftBody>>,
+    bone_chains: Vec<BoneDynamics>,
     host_position: Vec2,
     order: Vec<usize>,
     drawn_once: bool,
@@ -653,6 +727,9 @@ impl Character {
                 .sprites
                 .iter()
                 .map(|s| s.soft_body.as_ref().map(|_| SoftBody::default()))
+                .collect(),
+            bone_chains: (0..file.bone_dynamics.len())
+                .map(|_| BoneDynamics::default())
                 .collect(),
             host_position: Vec2::ZERO,
             order,
@@ -1018,6 +1095,10 @@ impl Character {
         );
 
         let mut moving = false;
+        for (def, chain) in file.bone_dynamics.iter().zip(&mut self.bone_chains) {
+            moving |= chain.step(def, &mut self.world, self.host_position, dt);
+        }
+
         for (index, sprite) in file.sprites.iter().enumerate() {
             let positions = &mut self.positions[index];
             let offsets = &self.offsets[index];

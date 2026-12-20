@@ -12,7 +12,7 @@
 //! stay where they were and lag behind their targets, which is the inertia.
 //! Steps are fixed at 120 Hz so the feel does not depend on the frame rate.
 
-use glam::Vec2;
+use glam::{Affine2, Mat2, Vec2};
 
 const STEP: f32 = 1.0 / 120.0;
 /// At most this many steps per call: a long stall is not replayed in full.
@@ -148,6 +148,142 @@ impl SoftBody {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BoneDynamicsParams {
+    pub stiffness: f32,
+    pub damping: f32,
+    pub gravity_scale: f32,
+    pub inertia_scale: f32,
+    pub angle_limit: f32,
+}
+
+#[derive(Debug)]
+pub(crate) struct BoneChainLink {
+    pub node: usize,
+    pub length: f32,
+    /// All node slots in `File::nodes` strictly descending from `node`.
+    pub descendants: Vec<usize>,
+}
+
+#[derive(Debug)]
+pub(crate) struct BoneDynamicsDef {
+    pub links: Vec<BoneChainLink>,
+    pub params: BoneDynamicsParams,
+}
+
+#[derive(Debug, Default)]
+struct LinkState {
+    tip: Vec2,
+    vel: Vec2,
+    initialized: bool,
+    moving: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct BoneDynamics {
+    links: Vec<LinkState>,
+    accumulator: f32,
+}
+
+impl BoneDynamics {
+    /// Steps a bone spring chain in host space, rotating each bone's world
+    /// transform (and its descendants) around its base. Returns whether any
+    /// bone in the chain is still moving.
+    pub fn step(
+        &mut self,
+        def: &BoneDynamicsDef,
+        world: &mut [Affine2],
+        host: Vec2,
+        dt: f32,
+    ) -> bool {
+        if self.links.len() != def.links.len() {
+            self.links = (0..def.links.len())
+                .map(|_| LinkState::default())
+                .collect();
+        }
+
+        self.accumulator += dt;
+        let mut steps = 0u32;
+        while self.accumulator >= STEP && steps < MAX_STEPS {
+            self.accumulator -= STEP;
+            steps += 1;
+        }
+        if steps == MAX_STEPS {
+            self.accumulator = 0.0;
+        }
+
+        let p = def.params;
+        let offset = host * p.inertia_scale;
+        let limit = p.angle_limit.max(0.0);
+        let gravity = GRAVITY * p.gravity_scale * STEP * STEP;
+        let pull = 1.0 - (-p.stiffness.max(0.0) * STEP).exp();
+
+        let mut any_moving = false;
+        for (link, state) in def.links.iter().zip(&mut self.links) {
+            let base = world[link.node].translation;
+            let anim_tip = world[link.node].transform_point2(Vec2::new(link.length, 0.0));
+            let anim_vec = anim_tip - base;
+            let anim_len = anim_vec.length();
+            if anim_len < 1e-4 {
+                continue;
+            }
+            let anim_dir = anim_vec / anim_len;
+            let base_host = base + offset;
+            let target_host = anim_tip + offset;
+
+            if !state.initialized {
+                state.tip = target_host;
+                state.vel = Vec2::ZERO;
+                state.initialized = true;
+                state.moving = false;
+            }
+
+            for _ in 0..steps {
+                let old_tip = state.tip;
+                state.tip += state.vel * STEP + gravity;
+                state.tip += (target_host - state.tip) * pull;
+
+                // Enforce bone length and clamp swing angle relative to the animated direction.
+                let rel = state.tip - base_host;
+                let dir = rel.normalize_or(anim_dir);
+                let raw_delta = anim_dir.angle_to(dir);
+                let clamped = raw_delta.clamp(-limit, limit);
+                let hit_limit = (raw_delta - clamped).abs() > 1e-5;
+                state.tip = base_host + Mat2::from_angle(clamped) * anim_vec;
+
+                if hit_limit {
+                    // Kill excess velocity when hitting the angle-limit stop so rapid
+                    // host drags do not slingshot the bone across the opposite side.
+                    state.vel = Vec2::ZERO;
+                } else {
+                    state.vel = ((state.tip - old_tip) / STEP) * p.damping;
+                }
+            }
+
+            if steps > 0 {
+                state.moving = state.vel.length() * STEP > REST_SPEED
+                    || state.tip.distance(target_host) > REST_OFFSET;
+            }
+            any_moving |= state.moving;
+
+            // Apply the simulated swing to the bone and all its descendants.
+            let sim_vec = (state.tip - offset) - base;
+            let sim_dir = sim_vec.normalize_or(anim_dir);
+            let swing = anim_dir.angle_to(sim_dir);
+            if swing.abs() > 1e-6 {
+                let rot_around_base = Affine2::from_translation(base)
+                    * Affine2::from_angle(swing)
+                    * Affine2::from_translation(-base);
+                world[link.node] = rot_around_base * world[link.node];
+                for &desc in &link.descendants {
+                    world[desc] = rot_around_base * world[desc];
+                }
+            }
+        }
+        any_moving
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +349,56 @@ mod tests {
             }
         }
         assert!(settled, "the body comes to rest");
+    }
+
+    #[test]
+    fn bone_dynamics_swings_on_host_motion_respects_limit_and_settles() {
+        let def = BoneDynamicsDef {
+            links: vec![BoneChainLink {
+                node: 0,
+                length: 40.0,
+                descendants: vec![1],
+            }],
+            params: BoneDynamicsParams {
+                stiffness: 10.0,
+                damping: 0.95,
+                gravity_scale: 0.0,
+                inertia_scale: 1.0,
+                angle_limit: 0.5,
+            },
+        };
+        let mut dynamics = BoneDynamics::default();
+        // Bone pointing straight down (+Y), child sprite at its tip.
+        let rest_world = || {
+            let bone = Affine2::from_angle(std::f32::consts::FRAC_PI_2);
+            let child = Affine2::from_translation(Vec2::new(0.0, 40.0));
+            vec![bone, child]
+        };
+
+        let mut world = rest_world();
+        assert!(!dynamics.step(&def, &mut world, Vec2::ZERO, 0.0));
+        assert!(!dynamics.step(&def, &mut world, Vec2::ZERO, 0.1));
+
+        // Host jumps 60 px right: tip lags left, clamped to angle_limit, child follows.
+        let mut world = rest_world();
+        assert!(dynamics.step(&def, &mut world, Vec2::new(60.0, 0.0), 1.0 / 60.0));
+        let tip = world[0].transform_point2(Vec2::new(40.0, 0.0));
+        assert!(tip.x < -1.0, "bone tip should lag left: {tip:?}");
+        let angle = Vec2::Y.angle_to(tip.normalize()).abs();
+        assert!(angle <= 0.5 + 1e-4, "angle {angle} exceeded angle_limit");
+        assert!(
+            (world[1].translation - tip).length() < 1e-3,
+            "descendant moves with swinging bone"
+        );
+
+        let mut settled = false;
+        for _ in 0..600 {
+            let mut world = rest_world();
+            if !dynamics.step(&def, &mut world, Vec2::new(60.0, 0.0), 1.0 / 60.0) {
+                settled = true;
+                break;
+            }
+        }
+        assert!(settled, "bone chain comes to rest");
     }
 }

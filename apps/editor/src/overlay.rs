@@ -8,7 +8,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine2, Vec2};
 
-use crate::session::EditOverlayData;
+use crate::session::{EditOverlayData, EditTool};
 
 const SHADER: &str = r#"
 struct VertexOut {
@@ -215,6 +215,9 @@ impl OverlayRenderer {
         transform: Affine2,
         data: &EditOverlayData,
         show_edit_guides: bool,
+        tool: EditTool,
+        active_vertex: Option<usize>,
+        brush_cursor_screen: Option<(Vec2, f32)>,
     ) {
         let vp = Vec2::new(viewport.0.max(1) as f32, viewport.1.max(1) as f32);
         self.tri_verts.clear();
@@ -249,8 +252,8 @@ impl OverlayRenderer {
                 origin_color,
             );
 
-            // Selected sprite wireframe & bounding box.
-            let wire_color = premul(0.45, 0.80, 1.0, 0.42);
+            // Active sprite wireframe & bounding box.
+            let wire_color = premul(0.45, 0.80, 1.0, 0.45);
             for &(a, b) in &data.selected_wireframe {
                 push_line(
                     &mut self.line_verts,
@@ -260,7 +263,9 @@ impl OverlayRenderer {
                     wire_color,
                 );
             }
-            if let Some((bmin, bmax)) = data.selected_bounds {
+            if tool == EditTool::Select
+                && let Some((bmin, bmax)) = data.selected_bounds
+            {
                 push_rect_outline(
                     &mut self.line_verts,
                     transform.transform_point2(bmin),
@@ -268,6 +273,23 @@ impl OverlayRenderer {
                     vp,
                     premul(1.0, 0.68, 0.25, 0.9),
                 );
+            }
+
+            // Vertex handles for Mesh & PinPaint tools.
+            if matches!(tool, EditTool::Mesh | EditTool::PinPaint) {
+                for (i, &(pos, pin)) in data.selected_vertices.iter().enumerate() {
+                    let s = transform.transform_point2(pos);
+                    let is_active = active_vertex == Some(i);
+                    let (r, color) = match tool {
+                        EditTool::PinPaint => {
+                            let w = pin.unwrap_or(0.5);
+                            (5.0, weight_heatmap_color(w))
+                        }
+                        _ if is_active => (6.0, premul(1.0, 0.55, 0.15, 1.0)),
+                        _ => (4.0, premul(0.88, 0.95, 1.0, 0.9)),
+                    };
+                    push_diamond(&mut self.tri_verts, s, r, vp, color);
+                }
             }
 
             // Bones as classic diamond segments.
@@ -293,10 +315,33 @@ impl OverlayRenderer {
                 push_diamond(&mut self.tri_verts, s, 4.0, vp, color);
             }
 
+            // Selected bone tip grab handle (Select tool).
+            if tool == EditTool::Select
+                && let Some(tip) = data.selected_bone_tip
+            {
+                let t = transform.transform_point2(tip);
+                push_circle_outline(&mut self.line_verts, t, 7.0, 16, vp, premul(1.0, 0.85, 0.3, 0.95));
+                push_diamond(&mut self.tri_verts, t, 4.5, vp, premul(1.0, 0.85, 0.3, 0.95));
+            }
+
             // Selected node origin handle.
             if let Some(sel) = data.selected_origin {
                 let s = transform.transform_point2(sel);
                 push_diamond(&mut self.tri_verts, s, 5.5, vp, premul(1.0, 0.58, 0.18, 0.95));
+            }
+
+            // Pin-paint brush ring around cursor.
+            if tool == EditTool::PinPaint
+                && let Some((center, radius)) = brush_cursor_screen
+            {
+                push_circle_outline(
+                    &mut self.line_verts,
+                    center,
+                    radius.max(4.0),
+                    32,
+                    vp,
+                    premul(1.0, 0.85, 0.35, 0.85),
+                );
             }
         }
 
@@ -381,4 +426,34 @@ fn push_diamond(out: &mut Vec<Vertex>, center: Vec2, r: f32, vp: Vec2, color: [f
     for pos in [n, e, s, n, s, w] {
         out.push(Vertex { pos, color });
     }
+}
+
+fn push_circle_outline(
+    out: &mut Vec<Vertex>,
+    center: Vec2,
+    radius: f32,
+    segments: usize,
+    vp: Vec2,
+    color: [f32; 4],
+) {
+    for i in 0..segments {
+        let a0 = (i as f32 / segments as f32) * std::f32::consts::TAU;
+        let a1 = ((i + 1) as f32 / segments as f32) * std::f32::consts::TAU;
+        let p0 = center + Vec2::new(a0.cos(), a0.sin()) * radius;
+        let p1 = center + Vec2::new(a1.cos(), a1.sin()) * radius;
+        push_line(out, p0, p1, vp, color);
+    }
+}
+
+/// Maps pin weight `0.0` (free: cyan) -> `0.5` (yellow) -> `1.0` (pinned: red).
+fn weight_heatmap_color(w: f32) -> [f32; 4] {
+    let w = w.clamp(0.0, 1.0);
+    let (r, g, b) = if w < 0.5 {
+        let t = w * 2.0;
+        (0.18 + 0.82 * t, 0.80 + 0.06 * t, 1.0 - 0.78 * t)
+    } else {
+        let t = (w - 0.5) * 2.0;
+        (1.0, 0.86 - 0.58 * t, 0.22 - 0.06 * t)
+    };
+    premul(r, g, b, 0.95)
 }

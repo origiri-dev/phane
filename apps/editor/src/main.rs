@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use glam::{Affine2, Vec2};
 use orie_editor_shell::{InputRow, MainWindow, OutlinerItem, relayout_panes};
+use orie_format::BlendMode;
 use orie_render_wgpu::{CharacterGpu, FileGpu, Renderer};
 use orie_runtime::{Character, File, InputKind};
 use orie_shell_state::PaneState;
@@ -21,13 +22,17 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use camera2d::Camera2D;
 use overlay::OverlayRenderer;
-use session::{EditorMode, EditorSession};
+use session::{EditTool, EditorMode, EditorSession};
 
 const EVENT_LOG_LIMIT: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum DragAction {
     Pan { last: Vec2 },
+    MoveNode { last_char: Vec2 },
+    BoneTip,
+    MoveVertex { index: usize },
+    PinPaint { invert: bool },
     PreviewHost { start_screen: Vec2, base_offset: Vec2 },
 }
 
@@ -45,6 +50,7 @@ struct EditorAppState {
     viewport_size: Vec2,
     fit_pending: bool,
     drag: Option<DragAction>,
+    hover_screen: Option<Vec2>,
     runtime: Option<RuntimeState>,
     runtime_dirty: bool,
 }
@@ -57,6 +63,7 @@ impl EditorAppState {
             viewport_size: Vec2::new(900.0, 720.0),
             fit_pending: true,
             drag: None,
+            hover_screen: None,
             runtime: None,
             runtime_dirty: true,
         };
@@ -117,6 +124,40 @@ struct ViewportGpu {
     bridge: ViewportBridge,
 }
 
+fn tool_to_int(tool: EditTool) -> i32 {
+    match tool {
+        EditTool::Select => 0,
+        EditTool::Mesh => 1,
+        EditTool::PinPaint => 2,
+    }
+}
+
+fn int_to_tool(v: i32) -> EditTool {
+    match v {
+        1 => EditTool::Mesh,
+        2 => EditTool::PinPaint,
+        _ => EditTool::Select,
+    }
+}
+
+fn blend_to_int(mode: BlendMode) -> i32 {
+    match mode {
+        BlendMode::Normal => 0,
+        BlendMode::Add => 1,
+        BlendMode::Multiply => 2,
+        BlendMode::Screen => 3,
+    }
+}
+
+fn int_to_blend(v: i32) -> BlendMode {
+    match v {
+        1 => BlendMode::Add,
+        2 => BlendMode::Multiply,
+        3 => BlendMode::Screen,
+        _ => BlendMode::Normal,
+    }
+}
+
 fn sync_ui(
     app: &MainWindow,
     state: &EditorAppState,
@@ -129,6 +170,9 @@ fn sync_ui(
     app.set_can_undo(session.can_undo());
     app.set_can_redo(session.can_redo());
     app.set_preview_mode(session.mode() == EditorMode::Preview);
+    app.set_edit_tool(tool_to_int(session.tool()));
+    app.set_pin_brush_radius(session.pin_brush_radius());
+    app.set_pin_brush_value(session.pin_brush_value());
 
     app.set_status_text(session.status_text().into());
     app.set_status_type(if session.status_is_error() {
@@ -137,8 +181,12 @@ fn sync_ui(
         "normal".into()
     });
     app.set_status_center(match session.mode() {
-        EditorMode::Edit => "Edit".into(),
         EditorMode::Preview => "Preview".into(),
+        EditorMode::Edit => match session.tool() {
+            EditTool::Select => "Edit · Select".into(),
+            EditTool::Mesh => "Edit · Mesh".into(),
+            EditTool::PinPaint => "Edit · Pin Paint".into(),
+        },
     });
     app.set_status_right(format!("{:.0}%", state.camera.zoom * 100.0).into());
 
@@ -160,6 +208,11 @@ fn sync_ui(
     // Inspector
     if let Some(insp) = session.selected_inspector() {
         app.set_can_delete_selected(insp.can_delete);
+        app.set_can_move_up(insp.can_move_up);
+        app.set_can_move_down(insp.can_move_down);
+        app.set_can_outdent(insp.can_outdent);
+        app.set_can_indent(insp.can_indent);
+
         app.set_selected_type(insp.type_name.into());
         app.set_selected_id(insp.id.into());
         app.set_selected_name(insp.name.into());
@@ -188,11 +241,23 @@ fn sync_ui(
             app.set_has_transform(false);
         }
 
-        if let Some(order) = insp.sprite_draw_order {
+        if let Some(s) = insp.sprite {
             app.set_has_sprite(true);
-            app.set_draw_order(order as f32);
+            app.set_draw_order(s.draw_order as f32);
+            app.set_blend_mode(blend_to_int(s.blend_mode));
+            app.set_sprite_vertex_count(s.vertex_count as i32);
+            app.set_sprite_has_soft_body(s.has_soft_body);
+            app.set_sprite_has_skin(s.has_skin);
         } else {
             app.set_has_sprite(false);
+        }
+
+        if let Some(b) = insp.bone {
+            app.set_has_bone(true);
+            app.set_bone_length(b.length);
+            app.set_bone_has_dynamics(b.has_dynamics);
+        } else {
+            app.set_has_bone(false);
         }
 
         if let Some(sb) = insp.soft_body {
@@ -206,15 +271,41 @@ fn sync_ui(
         } else {
             app.set_has_soft_body(false);
         }
+
+        if let Some(bd) = insp.bone_dynamics {
+            app.set_has_bone_dynamics(true);
+            app.set_bd_chain_length(bd.chain_length as f32);
+            app.set_bd_stiffness(bd.stiffness);
+            app.set_bd_damping(bd.damping);
+            app.set_bd_gravity_scale(bd.gravity_scale);
+            app.set_bd_inertia_scale(bd.inertia_scale);
+            app.set_bd_angle_limit(bd.angle_limit_deg);
+        } else {
+            app.set_has_bone_dynamics(false);
+        }
+
+        if let Some(cm) = insp.clip_mask {
+            app.set_has_clip_mask(true);
+            app.set_clip_source_id(cm.source_id.into());
+            app.set_clip_invert(cm.invert);
+        } else {
+            app.set_has_clip_mask(false);
+        }
     } else {
         app.set_can_delete_selected(false);
+        app.set_can_move_up(false);
+        app.set_can_move_down(false);
+        app.set_can_outdent(false);
+        app.set_can_indent(false);
         app.set_has_character(false);
         app.set_has_transform(false);
         app.set_has_sprite(false);
+        app.set_has_bone(false);
         app.set_has_soft_body(false);
+        app.set_has_bone_dynamics(false);
+        app.set_has_clip_mask(false);
     }
 
-    // Preview inputs contract
     if rebuild_preview_inputs {
         let new_rows: Vec<InputRow> = state
             .runtime
@@ -288,6 +379,28 @@ fn do_open(state: &mut EditorAppState) -> bool {
         }
         Err(err) => {
             state.session.set_error(format!("Open failed: {err:#}"));
+            false
+        }
+    }
+}
+
+fn do_import_image(state: &mut EditorAppState) -> bool {
+    let mut dialog = rfd::FileDialog::new()
+        .set_title("Import Part Image (PNG / JPEG)")
+        .add_filter("Images", &["png", "jpg", "jpeg"]);
+    if let Some(dir) = state.session.project_path() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(path) = dialog.pick_file() else {
+        return false;
+    };
+    match state.session.import_image_sprite(&path) {
+        Ok(_) => {
+            state.rebuild_runtime();
+            true
+        }
+        Err(err) => {
+            state.session.set_error(format!("Import failed: {err:#}"));
             false
         }
     }
@@ -389,7 +502,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         app.set_status_right(format!("{:.0}%", st.camera.zoom * 100.0).into());
                     }
 
-                    // Upload GPU assets whenever the compiled runtime file changed.
                     if let Some(rt) = &st.runtime
                         && (st.runtime_dirty || g.uploaded_revision != rt.revision)
                     {
@@ -401,7 +513,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         st.runtime_dirty = false;
                     }
 
-                    // Advance simulation only in Preview mode.
                     let is_preview = st.session.mode() == EditorMode::Preview;
                     if is_preview && let Some(rt) = &mut st.runtime {
                         rt.character.advance(dt);
@@ -449,6 +560,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         );
                     }
 
+                    let active_vertex = match st.drag {
+                        Some(DragAction::MoveVertex { index }) => Some(index),
+                        _ => None,
+                    };
+                    let brush = st.hover_screen.map(|pos| {
+                        (pos, st.session.pin_brush_radius() * st.camera.zoom)
+                    });
+
                     g.overlay.render_overlay(
                         device,
                         queue,
@@ -458,6 +577,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         char_xform,
                         &overlay_data,
                         !is_preview,
+                        st.session.tool(),
+                        active_vertex,
+                        brush,
                     );
 
                     if let Ok(Some(img)) = frame.submit(encoder, queue) {
@@ -698,6 +820,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = app.as_weak();
         let inputs = preview_inputs.clone();
+        app.on_select_edit_tool(move |tool_id| {
+            let mut st = state.borrow_mut();
+            st.session.set_tool(int_to_tool(tool_id));
+            st.drag = None;
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        app.on_pin_brush_changed(move |radius, value| {
+            state.borrow_mut().session.set_pin_brush(radius, value);
+            if let Some(app) = weak.upgrade() {
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
         app.on_fit_view(move || {
             let mut st = state.borrow_mut();
             st.fit_view();
@@ -708,7 +854,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Outliner & Inspector callbacks
+    // Outliner & Component Creation callbacks
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_import_image(move || {
+            let mut st = state.borrow_mut();
+            do_import_image(&mut st);
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
     {
         let state = state.clone();
         let weak = app.as_weak();
@@ -716,6 +875,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.on_add_node(move || {
             let mut st = state.borrow_mut();
             st.session.add_node();
+            st.rebuild_runtime();
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_add_bone(move || {
+            let mut st = state.borrow_mut();
+            st.session.add_bone();
             st.rebuild_runtime();
             if let Some(app) = weak.upgrade() {
                 sync_ui(&app, &st, &inputs, false);
@@ -742,6 +915,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = app.as_weak();
         let inputs = preview_inputs.clone();
+        app.on_move_node_up(move || {
+            let mut st = state.borrow_mut();
+            if st.session.move_selected_sibling(-1) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_move_node_down(move || {
+            let mut st = state.borrow_mut();
+            if st.session.move_selected_sibling(1) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_outdent_node(move || {
+            let mut st = state.borrow_mut();
+            if st.session.reparent_selected_step(false) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_indent_node(move || {
+            let mut st = state.borrow_mut();
+            if st.session.reparent_selected_step(true) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
         app.on_select_node(move |idx| {
             let mut st = state.borrow_mut();
             if idx >= 0 {
@@ -753,6 +986,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     }
+
+    // Inspector callbacks
     {
         let state = state.clone();
         let weak = app.as_weak();
@@ -819,14 +1054,111 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = app.as_weak();
         let inputs = preview_inputs.clone();
-        app.on_draw_order_changed(move |order| {
+        app.on_sprite_props_changed(move |order, blend| {
             let mut st = state.borrow_mut();
-            if st.session.set_selected_sprite_draw_order(order) {
+            if st
+                .session
+                .set_selected_sprite_props(order, int_to_blend(blend))
+            {
                 st.rebuild_runtime();
                 if let Some(app) = weak.upgrade() {
                     sync_ui(&app, &st, &inputs, false);
                     app.window().request_redraw();
                 }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_subdivide_sprite(move |cols, rows| {
+            let mut st = state.borrow_mut();
+            if st
+                .session
+                .subdivide_selected_sprite(cols.max(1) as u32, rows.max(1) as u32)
+            {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_add_soft_body(move || {
+            let mut st = state.borrow_mut();
+            if st.session.add_soft_body_to_selected().is_some() {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_auto_bind_skin(move || {
+            let mut st = state.borrow_mut();
+            match st.session.auto_bind_skin_to_selected() {
+                Ok(_) => st.rebuild_runtime(),
+                Err(err) => st.session.set_error(format!("{err:#}")),
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_add_clip_mask(move || {
+            let mut st = state.borrow_mut();
+            if st.session.add_clip_mask_to_selected().is_some() {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_bone_length_changed(move |len| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_bone_length(len) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_add_bone_dynamics(move || {
+            let mut st = state.borrow_mut();
+            if st.session.add_bone_dynamics_to_selected().is_some() {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, false);
+                app.window().request_redraw();
             }
         });
     }
@@ -844,6 +1176,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 grav,
                 inertia,
             ) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_bone_dynamics_changed(move |chain, stiff, damp, grav, inertia, limit_deg| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_bone_dynamics(
+                chain.max(1) as u32,
+                stiff,
+                damp,
+                grav,
+                inertia,
+                limit_deg,
+            ) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_clip_invert_changed(move |invert| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_clip_mask_invert(invert) {
                 st.rebuild_runtime();
                 if let Some(app) = weak.upgrade() {
                     sync_ui(&app, &st, &inputs, false);
@@ -910,18 +1279,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let state = state.clone();
         let weak = app.as_weak();
-        app.on_viewport_mouse_event(move |kind, x, y, _shift| {
+        let inputs = preview_inputs.clone();
+        app.on_viewport_mouse_event(move |kind, x, y, shift| {
             let mut st = state.borrow_mut();
             let pos = Vec2::new(x, y);
             let is_preview = st.session.mode() == EditorMode::Preview;
             let vp = st.viewport_size;
+            let zoom = st.camera.zoom;
+            let char_pos = st.camera.screen_to_character(pos, vp);
+            let mut need_ui_sync = false;
 
             match kind {
                 // Left down
                 0 => {
+                    st.hover_screen = Some(pos);
                     if is_preview {
-                        let zoom = st.camera.zoom;
-                        let char_pos = st.camera.screen_to_character(pos, vp);
                         let mut hit = false;
                         let mut base_offset = Vec2::ZERO;
                         if let Some(rt) = &mut st.runtime {
@@ -940,8 +1312,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             });
                         }
                     } else {
-                        // In Edit mode, left-drag also pans if no tool captures it yet (M2 adds gizmos).
-                        st.drag = Some(DragAction::Pan { last: pos });
+                        match st.session.tool() {
+                            EditTool::Select => {
+                                if st.session.hit_selected_bone_tip(char_pos, zoom) {
+                                    st.drag = Some(DragAction::BoneTip);
+                                } else if let Some(picked) = st.session.pick_at(char_pos, zoom) {
+                                    st.session.select_path(picked);
+                                    st.drag = Some(DragAction::MoveNode {
+                                        last_char: char_pos,
+                                    });
+                                    need_ui_sync = true;
+                                } else {
+                                    st.drag = Some(DragAction::Pan { last: pos });
+                                }
+                            }
+                            EditTool::Mesh => {
+                                if let Some(v_idx) =
+                                    st.session.pick_active_sprite_vertex(char_pos, zoom)
+                                {
+                                    st.drag = Some(DragAction::MoveVertex { index: v_idx });
+                                } else {
+                                    st.drag = Some(DragAction::Pan { last: pos });
+                                }
+                            }
+                            EditTool::PinPaint => {
+                                let radius = st.session.pin_brush_radius();
+                                let target = if shift {
+                                    1.0 - st.session.pin_brush_value()
+                                } else {
+                                    st.session.pin_brush_value()
+                                };
+                                if st.session.paint_pin_weight_at(char_pos, radius, target, 0.5) {
+                                    st.rebuild_runtime();
+                                    need_ui_sync = true;
+                                }
+                                st.drag = Some(DragAction::PinPaint { invert: shift });
+                            }
+                        }
                     }
                 }
                 // Right or middle down: pan camera
@@ -952,41 +1359,85 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 3 => {
                     let was_drag = st.drag.take();
                     if is_preview && was_drag.is_none() {
-                        let char_pos = st.camera.screen_to_character(pos, vp);
                         if let Some(rt) = &mut st.runtime {
                             let local = char_pos - rt.preview_offset;
                             rt.character.pointer_up(local);
                         }
+                    } else if matches!(
+                        was_drag,
+                        Some(
+                            DragAction::MoveNode { .. }
+                                | DragAction::BoneTip
+                                | DragAction::MoveVertex { .. }
+                                | DragAction::PinPaint { .. }
+                        )
+                    ) {
+                        need_ui_sync = true;
                     }
                 }
                 // Move
-                4 => match st.drag {
-                    Some(DragAction::Pan { last }) => {
-                        st.camera.pan_by_screen_delta(pos - last);
-                        st.drag = Some(DragAction::Pan { last: pos });
-                    }
-                    Some(DragAction::PreviewHost {
-                        start_screen,
-                        base_offset,
-                    }) => {
-                        let delta_char = (pos - start_screen) / st.camera.zoom;
-                        let next = base_offset + delta_char;
-                        if let Some(rt) = &mut st.runtime {
-                            rt.preview_offset = next;
-                            rt.character.set_host_position(next);
+                4 => {
+                    st.hover_screen = Some(pos);
+                    match st.drag {
+                        Some(DragAction::Pan { last }) => {
+                            st.camera.pan_by_screen_delta(pos - last);
+                            st.drag = Some(DragAction::Pan { last: pos });
                         }
-                    }
-                    None if is_preview => {
-                        let char_pos = st.camera.screen_to_character(pos, vp);
-                        if let Some(rt) = &mut st.runtime {
-                            let local = char_pos - rt.preview_offset;
-                            rt.character.pointer_move(local);
+                        Some(DragAction::MoveNode { last_char }) => {
+                            let delta = char_pos - last_char;
+                            if st.session.translate_selected_by_world_delta(delta) {
+                                st.rebuild_runtime();
+                                need_ui_sync = true;
+                            }
+                            st.drag = Some(DragAction::MoveNode {
+                                last_char: char_pos,
+                            });
                         }
+                        Some(DragAction::BoneTip) => {
+                            if st.session.drag_selected_bone_tip(char_pos) {
+                                st.rebuild_runtime();
+                                need_ui_sync = true;
+                            }
+                        }
+                        Some(DragAction::MoveVertex { index }) => {
+                            if st.session.move_active_sprite_vertex(index, char_pos) {
+                                st.rebuild_runtime();
+                            }
+                        }
+                        Some(DragAction::PinPaint { invert }) => {
+                            let radius = st.session.pin_brush_radius();
+                            let target = if invert {
+                                1.0 - st.session.pin_brush_value()
+                            } else {
+                                st.session.pin_brush_value()
+                            };
+                            if st.session.paint_pin_weight_at(char_pos, radius, target, 0.35) {
+                                st.rebuild_runtime();
+                            }
+                        }
+                        Some(DragAction::PreviewHost {
+                            start_screen,
+                            base_offset,
+                        }) => {
+                            let delta_char = (pos - start_screen) / zoom;
+                            let next = base_offset + delta_char;
+                            if let Some(rt) = &mut st.runtime {
+                                rt.preview_offset = next;
+                                rt.character.set_host_position(next);
+                            }
+                        }
+                        None if is_preview => {
+                            if let Some(rt) = &mut st.runtime {
+                                let local = char_pos - rt.preview_offset;
+                                rt.character.pointer_move(local);
+                            }
+                        }
+                        None => {}
                     }
-                    None => {}
-                },
+                }
                 // Exit
                 5 => {
+                    st.hover_screen = None;
                     if is_preview && let Some(rt) = &mut st.runtime {
                         rt.character.pointer_exit();
                     }
@@ -995,6 +1446,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
 
             if let Some(app) = weak.upgrade() {
+                if need_ui_sync {
+                    sync_ui(&app, &st, &inputs, false);
+                }
                 app.window().request_redraw();
             }
         });
@@ -1052,6 +1506,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         rebuild_inputs = true;
                         redraw = true;
                     }
+                }
+                (false, false, "1") if st.session.mode() == EditorMode::Edit => {
+                    st.session.set_tool(EditTool::Select);
+                    redraw = true;
+                }
+                (false, false, "2") if st.session.mode() == EditorMode::Edit => {
+                    st.session.set_tool(EditTool::Mesh);
+                    redraw = true;
+                }
+                (false, false, "3") if st.session.mode() == EditorMode::Edit => {
+                    st.session.set_tool(EditTool::PinPaint);
+                    redraw = true;
                 }
                 (false, false, "f" | "F") => {
                     st.fit_view();

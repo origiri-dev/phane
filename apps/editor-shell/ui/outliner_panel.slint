@@ -1,5 +1,5 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { ActionButton, NavigableFrame, ToolBar, Wash } from "@origiri/widgets.slint";
+import { ActionButton, NavigableFrame, ToolBar, ToolBarSeparator, Wash } from "@origiri/widgets.slint";
 
 export struct OutlinerItem {
     label: string,
@@ -15,20 +15,69 @@ export component OutlinerPanel inherits Rectangle {
     in property <[OutlinerItem]> items: [];
     in property <int> selected-index: -1;
     in property <bool> can-delete: false;
+    in property <bool> can-move-up: false;
+    in property <bool> can-move-down: false;
+    in property <bool> can-outdent: false;
+    in property <bool> can-indent: false;
+
+    callback import-image();
     callback add-node();
+    callback add-bone();
     callback delete-node();
+    callback move-up();
+    callback move-down();
+    callback outdent();
+    callback indent();
     callback select-node(int);
 
     VerticalLayout {
         ToolBar {
             ActionButton {
+                text: "+ Image";
+                clicked => { root.import-image(); }
+            }
+
+            ActionButton {
                 text: "+ Node";
                 clicked => { root.add-node(); }
             }
 
+            ActionButton {
+                text: "+ Bone";
+                clicked => { root.add-bone(); }
+            }
+
             if root.can-delete: ActionButton {
-                text: "Delete";
+                text: "Del";
                 clicked => { root.delete-node(); }
+            }
+        }
+
+        if root.can-move-up || root.can-move-down || root.can-outdent || root.can-indent: ToolBar {
+            ActionButton {
+                text: "Up";
+                enabled: root.can-move-up;
+                clicked => { root.move-up(); }
+            }
+
+            ActionButton {
+                text: "Down";
+                enabled: root.can-move-down;
+                clicked => { root.move-down(); }
+            }
+
+            ToolBarSeparator {}
+
+            ActionButton {
+                text: "Unnest";
+                enabled: root.can-outdent;
+                clicked => { root.outdent(); }
+            }
+
+            ActionButton {
+                text: "Nest";
+                enabled: root.can-indent;
+                clicked => { root.indent(); }
             }
         }
 

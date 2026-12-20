@@ -18,6 +18,7 @@ orie-shell-state = { workspace = true }
 anyhow = { workspace = true }
 bytemuck = { workspace = true }
 glam = { workspace = true }
+image = { workspace = true }
 mimalloc = { workspace = true }
 origiri-viewport = { workspace = true }
 rfd = { workspace = true }
