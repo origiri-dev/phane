@@ -12,11 +12,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use glam::{Affine2, Vec2};
 use orie_format::{
-    AccessorData, BlendMode, Bone, BoneDynamics, ClipMask, Interpolation, Kind, LoopMode, Node,
-    NodeProps, Project, ProjectNode, Skin, SkinBone, SoftBody, Sprite, Texture, dir, orie_file,
+    AccessorData, AnimationState, Blend1D, Blend2D, BlendMode, BlendPoint1D, BlendPoint2D, Bone,
+    BoneDynamics, ClipMask, Condition, ConditionOp, DirectEntry, EmitEvent, FireTrigger,
+    FollowWhen, HitArea, HitShape, Interpolation, Kind, Layer, LayerBlend, LoopMode, Node,
+    NodeProps, PointerEvent, PointerFollow, Project, ProjectNode, SetInput, Skin, SkinBone,
+    SoftBody, Sprite, Texture, Transition, dir, orie_file,
 };
 use orie_runtime::File;
 
+use crate::interactions::{self, RefPool};
 use crate::timeline::{self, TimelineSnapshot};
 
 const MAX_UNDO_HISTORY: usize = 100;
@@ -53,6 +57,7 @@ enum UndoMergeKey {
     PinPaint(NodePath),
     AnimProps(usize),
     AnimKey(usize, String),
+    GenericProps(NodePath),
 }
 
 /// Unambiguous address of any node in a [`Project`], even nodes without a string `id`.
@@ -135,8 +140,92 @@ pub struct BoneDynamicsView {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClipMaskView {
-    pub source_id: String,
+    pub source_label: String,
     pub invert: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputNumberView {
+    pub default: f32,
+    pub min: f32,
+    pub max: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerView {
+    pub blend: LayerBlend,
+    pub weight: f32,
+    pub entry_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnimStateView {
+    pub anim_label: String,
+    pub speed: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlendPoint1DView {
+    pub anim_label: String,
+    pub value: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blend2DView {
+    pub input_x_label: String,
+    pub input_y_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlendPoint2DView {
+    pub anim_label: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DirectEntryView {
+    pub anim_label: String,
+    pub weight_input_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransitionView {
+    pub to_label: String,
+    pub duration: f32,
+    pub exit_time: f32,
+    pub delay_min: f32,
+    pub delay_max: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConditionView {
+    pub input_label: String,
+    pub op: ConditionOp,
+    pub value: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitAreaView {
+    pub shape: HitShape,
+    pub mesh_label: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetInputView {
+    pub input_label: String,
+    pub value: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointerFollowView {
+    pub origin_label: String,
+    pub input_x_label: String,
+    pub input_y_label: String,
+    pub range_x: f32,
+    pub range_y: f32,
+    pub smoothing: f32,
+    pub active: FollowWhen,
 }
 
 /// Snapshot of the currently selected node for the Properties panel.
@@ -154,6 +243,26 @@ pub struct SelectedInspector {
     pub soft_body: Option<SoftBodyView>,
     pub bone_dynamics: Option<BoneDynamicsView>,
     pub clip_mask: Option<ClipMaskView>,
+    pub input_number: Option<InputNumberView>,
+    pub input_bool_default: Option<bool>,
+    pub event_payload: Option<String>,
+    pub is_state_machine: bool,
+    pub layer: Option<LayerView>,
+    pub anim_state: Option<AnimStateView>,
+    pub blend1d_input_label: Option<String>,
+    pub blend_point1d: Option<BlendPoint1DView>,
+    pub blend2d: Option<Blend2DView>,
+    pub blend_point2d: Option<BlendPoint2DView>,
+    pub is_direct_blend: bool,
+    pub direct_entry: Option<DirectEntryView>,
+    pub transition: Option<TransitionView>,
+    pub condition: Option<ConditionView>,
+    pub hit_area: Option<HitAreaView>,
+    pub listener_event: Option<PointerEvent>,
+    pub set_input: Option<SetInputView>,
+    pub fire_trigger_label: Option<String>,
+    pub emit_event_label: Option<String>,
+    pub pointer_follow: Option<PointerFollowView>,
     pub can_delete: bool,
     pub can_move_up: bool,
     pub can_move_down: bool,
@@ -172,6 +281,8 @@ pub struct EditOverlayData {
     pub selected_wireframe: Vec<(Vec2, Vec2)>,
     /// World-space vertices of the active sprite `(world_pos, optional_pin_weight)`.
     pub selected_vertices: Vec<(Vec2, Option<f32>)>,
+    /// World-space outline edges of the selected `HitArea` polygon, if any.
+    pub hit_area_outline: Vec<(Vec2, Vec2)>,
     /// World-space origin point of the selected node, if transformable.
     pub selected_origin: Option<Vec2>,
     /// World-space tip handle of the selected bone, if a bone is selected.
@@ -665,10 +776,123 @@ impl EditorSession {
             }),
             _ => None,
         };
+        let ref_label = |key: u32| {
+            interactions::resolve_label(&self.project, node.get_ref(key).unwrap_or(""))
+        };
         let clip_mask = match &node.kind {
             Kind::ClipMask(m) => Some(ClipMaskView {
-                source_id: node.get_ref(ClipMask::KEY_SOURCE).unwrap_or("").to_string(),
+                source_label: ref_label(ClipMask::KEY_SOURCE),
                 invert: m.invert,
+            }),
+            _ => None,
+        };
+        let input_number = match &node.kind {
+            Kind::InputNumber(n) => Some(InputNumberView {
+                default: n.default,
+                min: n.min.max(-10000.0),
+                max: n.max.min(10000.0),
+            }),
+            _ => None,
+        };
+        let input_bool_default = match &node.kind {
+            Kind::InputBool(b) => Some(b.default),
+            _ => None,
+        };
+        let event_payload = match &node.kind {
+            Kind::Event(e) => Some(e.payload.clone()),
+            _ => None,
+        };
+        let is_state_machine = matches!(node.kind, Kind::StateMachine(_));
+        let layer = match &node.kind {
+            Kind::Layer(l) => Some(LayerView {
+                blend: l.blend,
+                weight: l.weight,
+                entry_label: ref_label(Layer::KEY_ENTRY),
+            }),
+            _ => None,
+        };
+        let anim_state = match &node.kind {
+            Kind::AnimationState(s) => Some(AnimStateView {
+                anim_label: ref_label(AnimationState::KEY_ANIMATION),
+                speed: s.speed,
+            }),
+            _ => None,
+        };
+        let blend1d_input_label = matches!(node.kind, Kind::Blend1D(_))
+            .then(|| ref_label(Blend1D::KEY_INPUT));
+        let blend_point1d = match &node.kind {
+            Kind::BlendPoint1D(p) => Some(BlendPoint1DView {
+                anim_label: ref_label(BlendPoint1D::KEY_ANIMATION),
+                value: p.value,
+            }),
+            _ => None,
+        };
+        let blend2d = matches!(node.kind, Kind::Blend2D(_)).then(|| Blend2DView {
+            input_x_label: ref_label(Blend2D::KEY_INPUT_X),
+            input_y_label: ref_label(Blend2D::KEY_INPUT_Y),
+        });
+        let blend_point2d = match &node.kind {
+            Kind::BlendPoint2D(p) => Some(BlendPoint2DView {
+                anim_label: ref_label(BlendPoint2D::KEY_ANIMATION),
+                x: p.x,
+                y: p.y,
+            }),
+            _ => None,
+        };
+        let is_direct_blend = matches!(node.kind, Kind::DirectBlend(_));
+        let direct_entry = matches!(node.kind, Kind::DirectEntry(_)).then(|| DirectEntryView {
+            anim_label: ref_label(DirectEntry::KEY_ANIMATION),
+            weight_input_label: ref_label(DirectEntry::KEY_WEIGHT_INPUT),
+        });
+        let transition = match &node.kind {
+            Kind::Transition(t) => Some(TransitionView {
+                to_label: ref_label(Transition::KEY_TO),
+                duration: t.duration,
+                exit_time: t.exit_time,
+                delay_min: t.delay_min,
+                delay_max: t.delay_max,
+            }),
+            _ => None,
+        };
+        let condition = match &node.kind {
+            Kind::Condition(c) => Some(ConditionView {
+                input_label: ref_label(Condition::KEY_INPUT),
+                op: c.op,
+                value: c.value,
+            }),
+            _ => None,
+        };
+        let hit_area = match &node.kind {
+            Kind::HitArea(h) => Some(HitAreaView {
+                shape: h.shape,
+                mesh_label: ref_label(HitArea::KEY_MESH),
+            }),
+            _ => None,
+        };
+        let listener_event = match &node.kind {
+            Kind::Listener(l) => Some(l.event),
+            _ => None,
+        };
+        let set_input = match &node.kind {
+            Kind::SetInput(s) => Some(SetInputView {
+                input_label: ref_label(SetInput::KEY_INPUT),
+                value: s.value,
+            }),
+            _ => None,
+        };
+        let fire_trigger_label = matches!(node.kind, Kind::FireTrigger(_))
+            .then(|| ref_label(FireTrigger::KEY_INPUT));
+        let emit_event_label = matches!(node.kind, Kind::EmitEvent(_))
+            .then(|| ref_label(EmitEvent::KEY_EVENT));
+        let pointer_follow = match &node.kind {
+            Kind::PointerFollow(pf) => Some(PointerFollowView {
+                origin_label: ref_label(PointerFollow::KEY_ORIGIN),
+                input_x_label: ref_label(PointerFollow::KEY_INPUT_X),
+                input_y_label: ref_label(PointerFollow::KEY_INPUT_Y),
+                range_x: pf.range_x,
+                range_y: pf.range_y,
+                smoothing: pf.smoothing,
+                active: pf.active,
             }),
             _ => None,
         };
@@ -689,6 +913,26 @@ impl EditorSession {
             soft_body,
             bone_dynamics,
             clip_mask,
+            input_number,
+            input_bool_default,
+            event_payload,
+            is_state_machine,
+            layer,
+            anim_state,
+            blend1d_input_label,
+            blend_point1d,
+            blend2d,
+            blend_point2d,
+            is_direct_blend,
+            direct_entry,
+            transition,
+            condition,
+            hit_area,
+            listener_event,
+            set_input,
+            fire_trigger_label,
+            emit_event_label,
+            pointer_follow,
             can_delete,
             can_move_up,
             can_move_down,
@@ -989,6 +1233,980 @@ impl EditorSession {
         }
         self.mark_mutated();
         true
+    }
+
+    // --- M4: Inputs, Events, StateMachine, Reactions authoring ---
+
+    pub fn set_selected_input_number(&mut self, default: f32, min: f32, max: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let (min, max) = if min <= max { (min, max) } else { (max, min) };
+        let default = default.clamp(min, max);
+        let unchanged = self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::InputNumber(v) => {
+                (v.default - default).abs() < 1e-4
+                    && (v.min - min).abs() < 1e-4
+                    && (v.max - max).abs() < 1e-4
+            }
+            _ => true,
+        });
+        if unchanged {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::InputNumber(v) = &mut node.kind
+        {
+            v.default = default;
+            v.min = min;
+            v.max = max;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_input_bool(&mut self, default: bool) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::InputBool(b) => b.default == default,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo();
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::InputBool(b) = &mut node.kind
+        {
+            b.default = default;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_event_payload(&mut self, payload: String) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::Event(e) => e.payload == payload,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo();
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::Event(e) = &mut node.kind
+        {
+            e.payload = payload;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_layer(&mut self, blend: LayerBlend, weight: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let weight = weight.clamp(0.0, 1.0);
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::Layer(l) => l.blend == blend && (l.weight - weight).abs() < 1e-4,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::Layer(l) = &mut node.kind
+        {
+            l.blend = blend;
+            l.weight = weight;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_anim_state_speed(&mut self, speed: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let speed = speed.clamp(-10.0, 10.0);
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::AnimationState(s) => (s.speed - speed).abs() < 1e-4,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::AnimationState(s) = &mut node.kind
+        {
+            s.speed = speed;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_blend_point1d(&mut self, value: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::BlendPoint1D(p) => (p.value - value).abs() < 1e-4,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::BlendPoint1D(p) = &mut node.kind
+        {
+            p.value = value;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_blend_point2d(&mut self, x: f32, y: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::BlendPoint2D(p) => (p.x - x).abs() < 1e-4 && (p.y - y).abs() < 1e-4,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::BlendPoint2D(p) = &mut node.kind
+        {
+            p.x = x;
+            p.y = y;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_transition(
+        &mut self,
+        duration: f32,
+        exit_time: f32,
+        delay_min: f32,
+        delay_max: f32,
+    ) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let duration = duration.clamp(0.0, 10.0);
+        let exit_time = exit_time.clamp(-1.0, 1.0);
+        let delay_min = delay_min.max(0.0);
+        let delay_max = delay_max.max(delay_min);
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::Transition(t) => {
+                (t.duration - duration).abs() < 1e-4
+                    && (t.exit_time - exit_time).abs() < 1e-4
+                    && (t.delay_min - delay_min).abs() < 1e-4
+                    && (t.delay_max - delay_max).abs() < 1e-4
+            }
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::Transition(t) = &mut node.kind
+        {
+            t.duration = duration;
+            t.exit_time = exit_time;
+            t.delay_min = delay_min;
+            t.delay_max = delay_max;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_condition(&mut self, op: ConditionOp, value: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let Some(node) = self.node_at(&path) else {
+            return false;
+        };
+        let input_id = node.get_ref(Condition::KEY_INPUT).unwrap_or("");
+        let safe_op = interactions::default_op_for_input(&self.project, input_id, op);
+        if match &node.kind {
+            Kind::Condition(c) => c.op == safe_op && (c.value - value).abs() < 1e-4,
+            _ => true,
+        } {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::Condition(c) = &mut node.kind
+        {
+            c.op = safe_op;
+            c.value = value;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_hit_area_shape(&mut self, shape: HitShape) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let Some(node) = self.node_at(&path) else {
+            return false;
+        };
+        if !matches!(&node.kind, Kind::HitArea(h) if h.shape != shape) {
+            return false;
+        }
+        let fallback_sprite = interactions::candidates(&self.project, RefPool::Sprites)
+            .into_iter()
+            .next()
+            .map(|c| c.id);
+        self.record_undo();
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::HitArea(h) = &mut node.kind
+        {
+            h.shape = shape;
+            match shape {
+                HitShape::Polygon => {
+                    if node.get_accessor(HitArea::KEY_POLYGON).is_none() {
+                        let pts = [
+                            Vec2::new(-50.0, -50.0),
+                            Vec2::new(50.0, -50.0),
+                            Vec2::new(50.0, 50.0),
+                            Vec2::new(-50.0, 50.0),
+                        ];
+                        node.set_accessor(
+                            HitArea::KEY_POLYGON,
+                            AccessorData::from_vec2("meshes/hitareas.bin", &pts),
+                        );
+                    }
+                    node.refs.remove(&HitArea::KEY_MESH);
+                }
+                HitShape::Mesh => {
+                    if node.get_ref(HitArea::KEY_MESH).is_none()
+                        && let Some(sid) = fallback_sprite
+                    {
+                        node.set_ref(HitArea::KEY_MESH, sid);
+                    }
+                    node.accessors.remove(&HitArea::KEY_POLYGON);
+                }
+            }
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_listener_event(&mut self, event: PointerEvent) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::Listener(l) => l.event == event,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo();
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::Listener(l) = &mut node.kind
+        {
+            l.event = event;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_set_input_value(&mut self, value: f32) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::SetInput(s) => (s.value - value).abs() < 1e-4,
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::SetInput(s) = &mut node.kind
+        {
+            s.value = value;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    pub fn set_selected_pointer_follow(
+        &mut self,
+        range_x: f32,
+        range_y: f32,
+        smoothing: f32,
+        active: FollowWhen,
+    ) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let range_x = range_x.clamp(1.0, 4000.0);
+        let range_y = range_y.clamp(1.0, 4000.0);
+        let smoothing = smoothing.clamp(0.0, 5.0);
+        if self.node_at(&path).is_none_or(|n| match &n.kind {
+            Kind::PointerFollow(pf) => {
+                (pf.range_x - range_x).abs() < 1e-4
+                    && (pf.range_y - range_y).abs() < 1e-4
+                    && (pf.smoothing - smoothing).abs() < 1e-4
+                    && pf.active == active
+            }
+            _ => true,
+        }) {
+            return false;
+        }
+        self.record_undo_mergeable(UndoMergeKey::GenericProps(path.clone()));
+        if let Some(node) = self.node_at_mut(&path)
+            && let Kind::PointerFollow(pf) = &mut node.kind
+        {
+            pf.range_x = range_x;
+            pf.range_y = range_y;
+            pf.smoothing = smoothing;
+            pf.active = active;
+        }
+        self.mark_mutated();
+        true
+    }
+
+    /// Cycles a reference field on the currently selected component through all
+    /// valid schema candidates in the project.
+    pub fn cycle_selected_ref(&mut self, slot: &str, step: isize) -> bool {
+        let Some(path) = self.selected.clone() else {
+            return false;
+        };
+        let Some(node) = self.node_at(&path) else {
+            return false;
+        };
+
+        let (key, list, fix_condition_op) = match (slot, &node.kind) {
+            ("clip_source", Kind::ClipMask(_)) => {
+                let parent_id = match &path {
+                    NodePath::Rig(v) if v.len() >= 2 => walk_node(&self.project.rig, &v[..v.len() - 1])
+                        .map(|p| p.id.as_str())
+                        .unwrap_or(""),
+                    _ => "",
+                };
+                let mut list = interactions::candidates(&self.project, RefPool::Sprites);
+                list.retain(|c| c.id != parent_id);
+                (ClipMask::KEY_SOURCE, list, false)
+            }
+            ("entry", Kind::Layer(_)) => (
+                Layer::KEY_ENTRY,
+                interactions::layer_state_candidates(node),
+                false,
+            ),
+            ("animation", Kind::AnimationState(_)) => (
+                AnimationState::KEY_ANIMATION,
+                interactions::candidates(&self.project, RefPool::Animations),
+                false,
+            ),
+            ("animation", Kind::BlendPoint1D(_)) => (
+                BlendPoint1D::KEY_ANIMATION,
+                interactions::candidates(&self.project, RefPool::Animations),
+                false,
+            ),
+            ("animation", Kind::BlendPoint2D(_)) => (
+                BlendPoint2D::KEY_ANIMATION,
+                interactions::candidates(&self.project, RefPool::Animations),
+                false,
+            ),
+            ("animation", Kind::DirectEntry(_)) => (
+                DirectEntry::KEY_ANIMATION,
+                interactions::candidates(&self.project, RefPool::Animations),
+                false,
+            ),
+            ("input", Kind::Blend1D(_)) => (
+                Blend1D::KEY_INPUT,
+                interactions::candidates(&self.project, RefPool::InputsNumber),
+                false,
+            ),
+            ("input_x", Kind::Blend2D(_)) => (
+                Blend2D::KEY_INPUT_X,
+                interactions::candidates(&self.project, RefPool::InputsNumber),
+                false,
+            ),
+            ("input_y", Kind::Blend2D(_)) => (
+                Blend2D::KEY_INPUT_Y,
+                interactions::candidates(&self.project, RefPool::InputsNumber),
+                false,
+            ),
+            ("weight_input", Kind::DirectEntry(_)) => (
+                DirectEntry::KEY_WEIGHT_INPUT,
+                interactions::candidates(&self.project, RefPool::InputsNumber),
+                false,
+            ),
+            ("to", Kind::Transition(_)) => {
+                let Some(layer_node) = self.enclosing_layer(&path) else {
+                    return false;
+                };
+                (
+                    Transition::KEY_TO,
+                    interactions::layer_state_candidates(layer_node),
+                    false,
+                )
+            }
+            ("input", Kind::Condition(_)) => (
+                Condition::KEY_INPUT,
+                interactions::candidates(&self.project, RefPool::InputsAll),
+                true,
+            ),
+            ("mesh", Kind::HitArea(_)) => (
+                HitArea::KEY_MESH,
+                interactions::candidates(&self.project, RefPool::Sprites),
+                false,
+            ),
+            ("input", Kind::SetInput(_)) => (
+                SetInput::KEY_INPUT,
+                interactions::candidates(&self.project, RefPool::InputsNumberOrBool),
+                false,
+            ),
+            ("input", Kind::FireTrigger(_)) => (
+                FireTrigger::KEY_INPUT,
+                interactions::candidates(&self.project, RefPool::InputsTrigger),
+                false,
+            ),
+            ("event", Kind::EmitEvent(_)) => (
+                EmitEvent::KEY_EVENT,
+                interactions::candidates(&self.project, RefPool::Events),
+                false,
+            ),
+            ("origin", Kind::PointerFollow(_)) => (
+                PointerFollow::KEY_ORIGIN,
+                interactions::candidates(&self.project, RefPool::SpatialNodes),
+                false,
+            ),
+            ("input_x", Kind::PointerFollow(_)) => (
+                PointerFollow::KEY_INPUT_X,
+                interactions::candidates(&self.project, RefPool::InputsNumber),
+                false,
+            ),
+            ("input_y", Kind::PointerFollow(_)) => (
+                PointerFollow::KEY_INPUT_Y,
+                interactions::candidates(&self.project, RefPool::InputsNumber),
+                false,
+            ),
+            _ => return false,
+        };
+
+        let current = node.get_ref(key).unwrap_or("");
+        let Some(next_id) = interactions::cycle_candidate(&list, current, step) else {
+            self.set_error(format!("No valid targets for `{slot}`"));
+            return false;
+        };
+        if next_id == current {
+            return false;
+        }
+        let next_op = fix_condition_op.then(|| {
+            let cur_op = match &node.kind {
+                Kind::Condition(c) => c.op,
+                _ => ConditionOp::Eq,
+            };
+            interactions::default_op_for_input(&self.project, &next_id, cur_op)
+        });
+
+        self.record_undo();
+        if let Some(node_mut) = self.node_at_mut(&path) {
+            node_mut.set_ref(key, &next_id);
+            if let (Some(op), Kind::Condition(c)) = (next_op, &mut node_mut.kind) {
+                c.op = op;
+            }
+        }
+        self.mark_mutated();
+        true
+    }
+
+    fn enclosing_layer(&self, path: &NodePath) -> Option<&ProjectNode> {
+        let NodePath::Split { file, indices } = path else {
+            return None;
+        };
+        let root = &self.project.files.get(*file)?.root;
+        for len in (0..indices.len()).rev() {
+            if let Some(ancestor) = walk_node(root, &indices[..len])
+                && matches!(ancestor.kind, Kind::Layer(_))
+            {
+                return Some(ancestor);
+            }
+        }
+        None
+    }
+
+    /// Runs a context-aware component authoring action from the UI.
+    pub fn run_authoring_action(&mut self, action: &str) -> bool {
+        match action {
+            "add_input_number" => {
+                self.record_undo();
+                let node = interactions::make_input_number(&self.project, "param");
+                let idx = self.project.rig.children.len();
+                let name = node.name.clone();
+                self.project.rig.children.push(node);
+                self.selected = Some(NodePath::Rig(vec![idx]));
+                self.mark_mutated();
+                self.set_status(format!("Added InputNumber `{name}`"));
+                true
+            }
+            "add_input_bool" => {
+                self.record_undo();
+                let node = interactions::make_input_bool(&self.project, "flag");
+                let idx = self.project.rig.children.len();
+                let name = node.name.clone();
+                self.project.rig.children.push(node);
+                self.selected = Some(NodePath::Rig(vec![idx]));
+                self.mark_mutated();
+                self.set_status(format!("Added InputBool `{name}`"));
+                true
+            }
+            "add_input_trigger" => {
+                self.record_undo();
+                let node = interactions::make_input_trigger(&self.project, "trigger");
+                let idx = self.project.rig.children.len();
+                let name = node.name.clone();
+                self.project.rig.children.push(node);
+                self.selected = Some(NodePath::Rig(vec![idx]));
+                self.mark_mutated();
+                self.set_status(format!("Added InputTrigger `{name}`"));
+                true
+            }
+            "add_event" => {
+                self.record_undo();
+                let node = interactions::make_event(&self.project, "event");
+                let idx = self.project.rig.children.len();
+                let name = node.name.clone();
+                self.project.rig.children.push(node);
+                self.selected = Some(NodePath::Rig(vec![idx]));
+                self.mark_mutated();
+                self.set_status(format!("Added Event `{name}`"));
+                true
+            }
+            "add_state_machine" => {
+                self.record_undo();
+                let split = interactions::make_state_machine_file(&self.project);
+                let file_idx = self.project.files.len();
+                self.project.files.push(split);
+                self.selected = Some(NodePath::Split {
+                    file: file_idx,
+                    indices: Vec::new(),
+                });
+                self.mark_mutated();
+                self.set_status("Added StateMachine");
+                true
+            }
+            "add_pointer_follow" => {
+                let mut origins = interactions::candidates(&self.project, RefPool::SpatialNodes);
+                if origins.is_empty() {
+                    self.set_error("Add a Node, Bone, or Sprite first for PointerFollow origin");
+                    return false;
+                }
+                let origin_id = origins.remove(0).id;
+                self.record_undo();
+                // Auto-create look_x / look_y number inputs if fewer than 2 exist.
+                let mut nums = interactions::candidates(&self.project, RefPool::InputsNumber);
+                if nums.is_empty() {
+                    let nx = interactions::make_input_number(&self.project, "look_x");
+                    let id = nx.id.clone();
+                    self.project.rig.children.push(nx);
+                    nums.push(interactions::RefCandidate {
+                        id: id.clone(),
+                        label: id,
+                    });
+                }
+                if nums.len() < 2 {
+                    let ny = interactions::make_input_number(&self.project, "look_y");
+                    let id = ny.id.clone();
+                    self.project.rig.children.push(ny);
+                    nums.push(interactions::RefCandidate {
+                        id: id.clone(),
+                        label: id,
+                    });
+                }
+                let pf = interactions::make_pointer_follow(
+                    &self.project,
+                    &origin_id,
+                    &nums[0].id,
+                    &nums[1].id,
+                );
+                let idx = self.project.rig.children.len();
+                self.project.rig.children.push(pf);
+                self.selected = Some(NodePath::Rig(vec![idx]));
+                self.mark_mutated();
+                self.set_status("Added PointerFollow");
+                true
+            }
+            "add_hit_area" => {
+                let Some(NodePath::Rig(mut indices)) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(parent) = walk_node(&self.project.rig, &indices) else {
+                    return false;
+                };
+                if !matches!(parent.kind, Kind::Node(_) | Kind::Bone(_) | Kind::Sprite(_)) {
+                    self.set_error("Select a Node, Bone, or Sprite to attach a HitArea");
+                    return false;
+                }
+                let is_sprite = matches!(parent.kind, Kind::Sprite(_));
+                self.record_undo();
+                let hit = if is_sprite {
+                    let sid = self.ensure_rig_node_id(&indices, "sprite");
+                    interactions::make_hit_area_mesh(&self.project, &sid)
+                } else {
+                    interactions::make_hit_area_polygon(&self.project, 60.0)
+                };
+                let parent_mut = walk_node_mut(&mut self.project.rig, &indices).expect("valid");
+                let idx = parent_mut.children.len();
+                parent_mut.children.push(hit);
+                indices.push(idx);
+                self.selected = Some(NodePath::Rig(indices));
+                self.mark_mutated();
+                self.set_status("Added HitArea");
+                true
+            }
+            "add_listener" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                if !self
+                    .node_at(&path)
+                    .is_some_and(|n| matches!(n.kind, Kind::HitArea(_)))
+                {
+                    return false;
+                }
+                self.record_undo();
+                let listener = interactions::make_listener(PointerEvent::Click);
+                let new_path = self.push_child_and_path(&path, listener);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added Listener");
+                true
+            }
+            "add_set_input" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(first) =
+                    interactions::candidates(&self.project, RefPool::InputsNumberOrBool)
+                        .into_iter()
+                        .next()
+                else {
+                    self.set_error("Add a Number or Bool input first");
+                    return false;
+                };
+                self.record_undo();
+                let act = interactions::make_set_input(&first.id, 1.0);
+                let new_path = self.push_child_and_path(&path, act);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added SetInput action");
+                true
+            }
+            "add_fire_trigger" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(first) = interactions::candidates(&self.project, RefPool::InputsTrigger)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Add a Trigger input first");
+                    return false;
+                };
+                self.record_undo();
+                let act = interactions::make_fire_trigger(&first.id);
+                let new_path = self.push_child_and_path(&path, act);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added FireTrigger action");
+                true
+            }
+            "add_emit_event" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(first) = interactions::candidates(&self.project, RefPool::Events)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Add an Event first");
+                    return false;
+                };
+                self.record_undo();
+                let act = interactions::make_emit_event(&first.id);
+                let new_path = self.push_child_and_path(&path, act);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added EmitEvent action");
+                true
+            }
+            "add_layer" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(first_anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Create an Animation in the Timeline first");
+                    return false;
+                };
+                self.record_undo();
+                let layer = interactions::make_layer(&self.project, &first_anim.id);
+                let new_path = self.push_child_and_path(&path, layer);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added StateMachine Layer");
+                true
+            }
+            "add_anim_state" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(first_anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Create an Animation first");
+                    return false;
+                };
+                self.record_undo();
+                let st = interactions::make_anim_state(&self.project, &first_anim.id);
+                let new_path = self.push_child_and_path(&path, st);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added AnimationState");
+                true
+            }
+            "add_blend1d" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Create an Animation first");
+                    return false;
+                };
+                let Some(inp) = interactions::candidates(&self.project, RefPool::InputsNumber)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Add a Number input first");
+                    return false;
+                };
+                self.record_undo();
+                let node = interactions::make_blend1d(&self.project, &inp.id, &anim.id);
+                let new_path = self.push_child_and_path(&path, node);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added Blend1D state");
+                true
+            }
+            "add_blend2d" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Create an Animation first");
+                    return false;
+                };
+                let nums = interactions::candidates(&self.project, RefPool::InputsNumber);
+                if nums.is_empty() {
+                    self.set_error("Add at least one Number input first");
+                    return false;
+                }
+                let ix = nums[0].id.clone();
+                let iy = nums.get(1).unwrap_or(&nums[0]).id.clone();
+                self.record_undo();
+                let node = interactions::make_blend2d(&self.project, &ix, &iy, &anim.id);
+                let new_path = self.push_child_and_path(&path, node);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added Blend2D state");
+                true
+            }
+            "add_direct_blend" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Create an Animation first");
+                    return false;
+                };
+                let Some(inp) = interactions::candidates(&self.project, RefPool::InputsNumber)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Add a Number input first");
+                    return false;
+                };
+                self.record_undo();
+                let node = interactions::make_direct_blend(&self.project, &inp.id, &anim.id);
+                let new_path = self.push_child_and_path(&path, node);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added DirectBlend state");
+                true
+            }
+            "add_blend_point1d" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    return false;
+                };
+                self.record_undo();
+                let mut pt = ProjectNode::new("", "", Kind::BlendPoint1D(BlendPoint1D::default()));
+                pt.set_ref(BlendPoint1D::KEY_ANIMATION, &anim.id);
+                let new_path = self.push_child_and_path(&path, pt);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added BlendPoint1D");
+                true
+            }
+            "add_blend_point2d" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    return false;
+                };
+                self.record_undo();
+                let mut pt = ProjectNode::new("", "", Kind::BlendPoint2D(BlendPoint2D::default()));
+                pt.set_ref(BlendPoint2D::KEY_ANIMATION, &anim.id);
+                let new_path = self.push_child_and_path(&path, pt);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added BlendPoint2D");
+                true
+            }
+            "add_direct_entry" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(anim) = interactions::candidates(&self.project, RefPool::Animations)
+                    .into_iter()
+                    .next()
+                else {
+                    return false;
+                };
+                let Some(inp) = interactions::candidates(&self.project, RefPool::InputsNumber)
+                    .into_iter()
+                    .next()
+                else {
+                    return false;
+                };
+                self.record_undo();
+                let mut entry = ProjectNode::new("", "", Kind::DirectEntry(DirectEntry::default()));
+                entry.set_ref(DirectEntry::KEY_ANIMATION, &anim.id);
+                entry.set_ref(DirectEntry::KEY_WEIGHT_INPUT, &inp.id);
+                let new_path = self.push_child_and_path(&path, entry);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added DirectEntry");
+                true
+            }
+            "add_transition" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let layer_node = if self
+                    .node_at(&path)
+                    .is_some_and(|n| matches!(n.kind, Kind::Layer(_)))
+                {
+                    self.node_at(&path)
+                } else {
+                    self.enclosing_layer(&path)
+                };
+                let Some(layer_node) = layer_node else {
+                    return false;
+                };
+                let states = interactions::layer_state_candidates(layer_node);
+                let self_id = self.node_at(&path).map(|n| n.id.as_str()).unwrap_or("");
+                let target = states
+                    .iter()
+                    .find(|s| s.id != self_id)
+                    .or_else(|| states.first())
+                    .map(|s| s.id.clone());
+                let Some(to_id) = target else {
+                    self.set_error("Layer needs at least one state");
+                    return false;
+                };
+                self.record_undo();
+                let tr = interactions::make_transition(&to_id);
+                let new_path = self.push_child_and_path(&path, tr);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added Transition");
+                true
+            }
+            "add_condition" => {
+                let Some(path) = self.selected.clone() else {
+                    return false;
+                };
+                let Some(inp) = interactions::candidates(&self.project, RefPool::InputsAll)
+                    .into_iter()
+                    .next()
+                else {
+                    self.set_error("Add an Input on the Character first");
+                    return false;
+                };
+                self.record_undo();
+                let cond = interactions::make_condition(&self.project, &inp.id);
+                let new_path = self.push_child_and_path(&path, cond);
+                self.selected = Some(new_path);
+                self.mark_mutated();
+                self.set_status("Added Condition");
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn push_child_and_path(&mut self, parent: &NodePath, child: ProjectNode) -> NodePath {
+        let idx = self
+            .node_at(parent)
+            .map(|n| n.children.len())
+            .unwrap_or(0);
+        if let Some(p) = self.node_at_mut(parent) {
+            p.children.push(child);
+        }
+        match parent {
+            NodePath::Rig(v) => {
+                let mut next = v.clone();
+                next.push(idx);
+                NodePath::Rig(next)
+            }
+            NodePath::Split { file, indices } => {
+                let mut next = indices.clone();
+                next.push(idx);
+                NodePath::Split {
+                    file: *file,
+                    indices: next,
+                }
+            }
+        }
     }
 
     fn spatial_parent_rig_indices(&self) -> Vec<usize> {
@@ -2338,6 +3556,7 @@ impl EditorSession {
             bones: Vec::new(),
             selected_wireframe: Vec::new(),
             selected_vertices: Vec::new(),
+            hit_area_outline: Vec::new(),
             selected_origin: None,
             selected_bone_tip: None,
             selected_bounds: None,
@@ -2657,6 +3876,21 @@ fn collect_overlay(
                 }
             }
         }
+        Kind::HitArea(area) if is_selected => {
+            if area.shape == HitShape::Polygon
+                && let Some(poly) = node.get_accessor(HitArea::KEY_POLYGON)
+            {
+                let pts: Vec<Vec2> = poly
+                    .as_vec2()
+                    .into_iter()
+                    .map(|p| world.transform_point2(p))
+                    .collect();
+                for i in 0..pts.len() {
+                    let next = (i + 1) % pts.len();
+                    out.hit_area_outline.push((pts[i], pts[next]));
+                }
+            }
+        }
         _ => {}
     }
 
@@ -2926,5 +4160,95 @@ mod tests {
         ch.evaluate_animation(anim_idx, 1.0);
         let at_one = ch.draw_list().items[0].positions[0];
         assert!(at_zero.distance(at_one) > 10.0, "animation must move/deform sprite");
+    }
+
+    #[test]
+    fn full_character_authored_from_scratch_exports_and_reacts_in_runtime() {
+        let png = sample_dir("robot").join("textures/robot.png");
+        let mut session = EditorSession::new_blank();
+
+        // 1. Import part image, subdivide, attach SoftBody.
+        let sprite_path = session.import_image_sprite(&png).unwrap();
+        assert!(session.subdivide_selected_sprite(4, 4));
+        assert!(session.add_soft_body_to_selected().is_some());
+
+        // 2. Add a 2-bone chain with BoneDynamics and auto-bind Skin.
+        session.select_path(NodePath::root());
+        let bone1 = session.add_bone();
+        let _bone2 = session.add_bone();
+        session.select_path(bone1);
+        assert!(session.add_bone_dynamics_to_selected().is_some());
+        session.select_path(sprite_path.clone());
+        assert!(session.auto_bind_skin_to_selected().is_ok());
+
+        // 3. Author two animations (idle & react) with KeyFloat + KeyDeform.
+        session.create_animation();
+        session.select_path(sprite_path.clone());
+        session.set_playhead(0.0);
+        assert!(session.key_selected_transform());
+        session.create_animation();
+        session.set_deform_mode(true);
+        let v0 = session.edit_overlay().selected_vertices[0].0;
+        assert!(session.move_active_sprite_vertex(0, v0 + Vec2::new(8.0, 0.0)));
+
+        // 4. Add Inputs, Event, and PointerFollow (auto-creates look_x / look_y).
+        session.select_path(NodePath::root());
+        assert!(session.run_authoring_action("add_input_trigger"));
+        session.select_path(NodePath::root());
+        assert!(session.run_authoring_action("add_event"));
+        assert!(session.set_selected_name("poked".into()));
+        assert!(session.set_selected_event_payload("hello".into()));
+        session.select_path(NodePath::root());
+        assert!(session.run_authoring_action("add_pointer_follow"));
+
+        // 5. Add StateMachine -> Layer -> second AnimationState -> Transition + Condition.
+        session.select_path(NodePath::root());
+        assert!(session.run_authoring_action("add_state_machine"));
+        assert!(session.run_authoring_action("add_layer"));
+        assert!(session.run_authoring_action("add_anim_state"));
+        assert!(session.cycle_selected_ref("animation", 1));
+        assert!(session.run_authoring_action("add_transition"));
+        assert!(session.run_authoring_action("add_condition"));
+
+        // 6. Add HitArea on the sprite -> Click Listener -> FireTrigger + EmitEvent.
+        session.select_path(sprite_path);
+        assert!(session.run_authoring_action("add_hit_area"));
+        assert!(session.run_authoring_action("add_listener"));
+        let listener_path = session.selected.clone().unwrap();
+        assert!(session.run_authoring_action("add_fire_trigger"));
+        session.select_path(listener_path);
+        assert!(session.run_authoring_action("add_emit_event"));
+
+        // 7. Save, reload, export `.orie`, and exercise in `orie-runtime`.
+        let tmp = std::env::temp_dir().join("orie-editor-e2e-scratch");
+        let _ = std::fs::remove_dir_all(&tmp);
+        session.save_as(&tmp).unwrap();
+        let mut reloaded = EditorSession::open(&tmp).unwrap();
+        let orie_path = tmp.join("scratch.orie");
+        let len = reloaded.export_orie(&orie_path).unwrap();
+        assert!(len > 512);
+
+        let file = orie_runtime::File::load(&std::fs::read(&orie_path).unwrap()).unwrap();
+        let mut ch = file.instantiate();
+        ch.advance(1.0 / 60.0);
+
+        // Clicking center of canvas hits the mesh HitArea and emits `poked`.
+        let center = file.canvas() * 0.5;
+        assert!(ch.hit_test(center).is_some());
+        ch.pointer_down(center);
+        ch.pointer_up(center);
+        let events = ch.drain_events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].name.as_ref(), "poked");
+        assert_eq!(events[0].payload.as_ref(), "hello");
+
+        // Moving pointer deflects PointerFollow's `look_x` input.
+        ch.pointer_move(center + Vec2::new(120.0, 0.0));
+        ch.advance(0.1);
+        assert!(ch.number("look_x").unwrap() > 0.1);
+
+        // Dragging host position triggers physics sway.
+        ch.set_host_position(Vec2::new(40.0, 0.0));
+        assert!(ch.advance(1.0 / 60.0));
     }
 }

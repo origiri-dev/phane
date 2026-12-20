@@ -2,6 +2,7 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod camera2d;
+mod interactions;
 mod overlay;
 mod session;
 mod timeline;
@@ -16,7 +17,9 @@ use glam::{Affine2, Vec2};
 use orie_editor_shell::{
     InputRow, MainWindow, OutlinerItem, TimelineKey, TimelineTrack, relayout_panes,
 };
-use orie_format::{BlendMode, Interpolation, LoopMode};
+use orie_format::{
+    BlendMode, ConditionOp, FollowWhen, HitShape, Interpolation, LayerBlend, LoopMode, PointerEvent,
+};
 use orie_render_wgpu::{CharacterGpu, FileGpu, Renderer};
 use orie_runtime::{Character, File, InputKind};
 use orie_shell_state::PaneState;
@@ -193,6 +196,96 @@ fn int_to_interp(v: i32) -> Interpolation {
     }
 }
 
+fn layer_blend_to_int(b: LayerBlend) -> i32 {
+    match b {
+        LayerBlend::Override => 0,
+        LayerBlend::Additive => 1,
+    }
+}
+
+fn int_to_layer_blend(v: i32) -> LayerBlend {
+    if v == 1 {
+        LayerBlend::Additive
+    } else {
+        LayerBlend::Override
+    }
+}
+
+fn cond_op_to_int(op: ConditionOp) -> i32 {
+    match op {
+        ConditionOp::Eq => 0,
+        ConditionOp::Ne => 1,
+        ConditionOp::Lt => 2,
+        ConditionOp::Le => 3,
+        ConditionOp::Gt => 4,
+        ConditionOp::Ge => 5,
+        ConditionOp::Triggered => 6,
+    }
+}
+
+fn int_to_cond_op(v: i32) -> ConditionOp {
+    match v {
+        1 => ConditionOp::Ne,
+        2 => ConditionOp::Lt,
+        3 => ConditionOp::Le,
+        4 => ConditionOp::Gt,
+        5 => ConditionOp::Ge,
+        6 => ConditionOp::Triggered,
+        _ => ConditionOp::Eq,
+    }
+}
+
+fn hit_shape_to_int(s: HitShape) -> i32 {
+    match s {
+        HitShape::Polygon => 0,
+        HitShape::Mesh => 1,
+    }
+}
+
+fn int_to_hit_shape(v: i32) -> HitShape {
+    if v == 1 {
+        HitShape::Mesh
+    } else {
+        HitShape::Polygon
+    }
+}
+
+fn pointer_event_to_int(e: PointerEvent) -> i32 {
+    match e {
+        PointerEvent::Enter => 0,
+        PointerEvent::Exit => 1,
+        PointerEvent::Down => 2,
+        PointerEvent::Up => 3,
+        PointerEvent::Click => 4,
+    }
+}
+
+fn int_to_pointer_event(v: i32) -> PointerEvent {
+    match v {
+        0 => PointerEvent::Enter,
+        1 => PointerEvent::Exit,
+        2 => PointerEvent::Down,
+        3 => PointerEvent::Up,
+        _ => PointerEvent::Click,
+    }
+}
+
+fn follow_when_to_int(f: FollowWhen) -> i32 {
+    match f {
+        FollowWhen::Always => 0,
+        FollowWhen::Hover => 1,
+        FollowWhen::Pressed => 2,
+    }
+}
+
+fn int_to_follow_when(v: i32) -> FollowWhen {
+    match v {
+        1 => FollowWhen::Hover,
+        2 => FollowWhen::Pressed,
+        _ => FollowWhen::Always,
+    }
+}
+
 fn sync_ui(
     app: &MainWindow,
     state: &EditorAppState,
@@ -321,10 +414,164 @@ fn sync_ui(
 
         if let Some(cm) = insp.clip_mask {
             app.set_has_clip_mask(true);
-            app.set_clip_source_id(cm.source_id.into());
+            app.set_clip_source_id(cm.source_label.into());
             app.set_clip_invert(cm.invert);
         } else {
             app.set_has_clip_mask(false);
+        }
+
+        if let Some(n) = insp.input_number {
+            app.set_has_input_number(true);
+            app.set_in_num_default(n.default);
+            app.set_in_num_min(n.min);
+            app.set_in_num_max(n.max);
+        } else {
+            app.set_has_input_number(false);
+        }
+
+        if let Some(b) = insp.input_bool_default {
+            app.set_has_input_bool(true);
+            app.set_in_bool_default(b);
+        } else {
+            app.set_has_input_bool(false);
+        }
+
+        if let Some(payload) = insp.event_payload {
+            app.set_has_event(true);
+            app.set_event_payload(payload.into());
+        } else {
+            app.set_has_event(false);
+        }
+
+        app.set_has_state_machine(insp.is_state_machine);
+
+        if let Some(l) = insp.layer {
+            app.set_has_layer(true);
+            app.set_layer_blend(layer_blend_to_int(l.blend));
+            app.set_layer_weight(l.weight);
+            app.set_layer_entry_label(l.entry_label.into());
+        } else {
+            app.set_has_layer(false);
+        }
+
+        if let Some(s) = insp.anim_state {
+            app.set_has_anim_state(true);
+            app.set_state_anim_label(s.anim_label.into());
+            app.set_state_speed(s.speed);
+        } else {
+            app.set_has_anim_state(false);
+        }
+
+        if let Some(lbl) = insp.blend1d_input_label {
+            app.set_has_blend1d(true);
+            app.set_blend1d_input_label(lbl.into());
+        } else {
+            app.set_has_blend1d(false);
+        }
+
+        if let Some(p) = insp.blend_point1d {
+            app.set_has_blend_point1d(true);
+            app.set_bp1d_anim_label(p.anim_label.into());
+            app.set_bp1d_value(p.value);
+        } else {
+            app.set_has_blend_point1d(false);
+        }
+
+        if let Some(b2) = insp.blend2d {
+            app.set_has_blend2d(true);
+            app.set_blend2d_input_x_label(b2.input_x_label.into());
+            app.set_blend2d_input_y_label(b2.input_y_label.into());
+        } else {
+            app.set_has_blend2d(false);
+        }
+
+        if let Some(p) = insp.blend_point2d {
+            app.set_has_blend_point2d(true);
+            app.set_bp2d_anim_label(p.anim_label.into());
+            app.set_bp2d_x(p.x);
+            app.set_bp2d_y(p.y);
+        } else {
+            app.set_has_blend_point2d(false);
+        }
+
+        app.set_has_direct_blend(insp.is_direct_blend);
+
+        if let Some(de) = insp.direct_entry {
+            app.set_has_direct_entry(true);
+            app.set_de_anim_label(de.anim_label.into());
+            app.set_de_weight_input_label(de.weight_input_label.into());
+        } else {
+            app.set_has_direct_entry(false);
+        }
+
+        if let Some(tr) = insp.transition {
+            app.set_has_transition(true);
+            app.set_tr_to_label(tr.to_label.into());
+            app.set_tr_duration(tr.duration);
+            app.set_tr_exit_time(tr.exit_time);
+            app.set_tr_delay_min(tr.delay_min);
+            app.set_tr_delay_max(tr.delay_max);
+        } else {
+            app.set_has_transition(false);
+        }
+
+        if let Some(c) = insp.condition {
+            app.set_has_condition(true);
+            app.set_cond_input_label(c.input_label.into());
+            app.set_cond_op(cond_op_to_int(c.op));
+            app.set_cond_value(c.value);
+        } else {
+            app.set_has_condition(false);
+        }
+
+        if let Some(h) = insp.hit_area {
+            app.set_has_hit_area(true);
+            app.set_hit_shape(hit_shape_to_int(h.shape));
+            app.set_hit_mesh_label(h.mesh_label.into());
+        } else {
+            app.set_has_hit_area(false);
+        }
+
+        if let Some(ev) = insp.listener_event {
+            app.set_has_listener(true);
+            app.set_listener_event(pointer_event_to_int(ev));
+        } else {
+            app.set_has_listener(false);
+        }
+
+        if let Some(si) = insp.set_input {
+            app.set_has_set_input(true);
+            app.set_set_input_label(si.input_label.into());
+            app.set_set_input_value(si.value);
+        } else {
+            app.set_has_set_input(false);
+        }
+
+        if let Some(lbl) = insp.fire_trigger_label {
+            app.set_has_fire_trigger(true);
+            app.set_fire_trigger_label(lbl.into());
+        } else {
+            app.set_has_fire_trigger(false);
+        }
+
+        if let Some(lbl) = insp.emit_event_label {
+            app.set_has_emit_event(true);
+            app.set_emit_event_label(lbl.into());
+        } else {
+            app.set_has_emit_event(false);
+        }
+
+        if let Some(pf) = insp.pointer_follow {
+            app.set_has_pointer_follow(true);
+            app.set_pf_origin_label(pf.origin_label.into());
+            app.set_pf_input_x_label(pf.input_x_label.into());
+            app.set_pf_input_y_label(pf.input_y_label.into());
+            app.set_pf_range_x(pf.range_x);
+            app.set_pf_range_y(pf.range_y);
+            app.set_pf_smoothing(pf.smoothing);
+            app.set_pf_active(follow_when_to_int(pf.active));
+        } else {
+            app.set_has_pointer_follow(false);
         }
     } else {
         app.set_can_delete_selected(false);
@@ -339,6 +586,26 @@ fn sync_ui(
         app.set_has_soft_body(false);
         app.set_has_bone_dynamics(false);
         app.set_has_clip_mask(false);
+        app.set_has_input_number(false);
+        app.set_has_input_bool(false);
+        app.set_has_event(false);
+        app.set_has_state_machine(false);
+        app.set_has_layer(false);
+        app.set_has_anim_state(false);
+        app.set_has_blend1d(false);
+        app.set_has_blend_point1d(false);
+        app.set_has_blend2d(false);
+        app.set_has_blend_point2d(false);
+        app.set_has_direct_blend(false);
+        app.set_has_direct_entry(false);
+        app.set_has_transition(false);
+        app.set_has_condition(false);
+        app.set_has_hit_area(false);
+        app.set_has_listener(false);
+        app.set_has_set_input(false);
+        app.set_has_fire_trigger(false);
+        app.set_has_emit_event(false);
+        app.set_has_pointer_follow(false);
     }
 
     if rebuild_preview_inputs {
@@ -1325,6 +1592,224 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(app) = weak.upgrade() {
                     sync_ui(&app, &st, &inputs, false);
                     app.window().request_redraw();
+                }
+            }
+        });
+    }
+
+    // M4: Interactions & StateMachine callbacks
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_cycle_ref(move |slot, step| {
+            let mut st = state.borrow_mut();
+            if st.session.cycle_selected_ref(&slot, step as isize) {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, true);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_authoring_action(move |action| {
+            let mut st = state.borrow_mut();
+            if st.session.run_authoring_action(&action) {
+                st.rebuild_runtime();
+            }
+            if let Some(app) = weak.upgrade() {
+                sync_ui(&app, &st, &inputs, true);
+                app.window().request_redraw();
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_input_number_changed(move |def, mn, mx| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_input_number(def, mn, mx) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, true);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_input_bool_changed(move |def| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_input_bool(def) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, true);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_event_payload_changed(move |payload| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_event_payload(payload.into()) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_layer_changed(move |blend, weight| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_layer(int_to_layer_blend(blend), weight) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_anim_state_speed_changed(move |speed| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_anim_state_speed(speed) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_blend_point1d_changed(move |val| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_blend_point1d(val) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_blend_point2d_changed(move |x, y| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_blend_point2d(x, y) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_transition_changed(move |dur, exit, dmin, dmax| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_transition(dur, exit, dmin, dmax) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_condition_changed(move |op, val| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_condition(int_to_cond_op(op), val) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_hit_shape_changed(move |shape| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_hit_area_shape(int_to_hit_shape(shape)) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                    app.window().request_redraw();
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_listener_event_changed(move |ev| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_listener_event(int_to_pointer_event(ev)) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_set_input_value_changed(move |val| {
+            let mut st = state.borrow_mut();
+            if st.session.set_selected_set_input_value(val) {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
+                }
+            }
+        });
+    }
+    {
+        let state = state.clone();
+        let weak = app.as_weak();
+        let inputs = preview_inputs.clone();
+        app.on_pointer_follow_changed(move |rx, ry, sm, act| {
+            let mut st = state.borrow_mut();
+            if st
+                .session
+                .set_selected_pointer_follow(rx, ry, sm, int_to_follow_when(act))
+            {
+                st.rebuild_runtime();
+                if let Some(app) = weak.upgrade() {
+                    sync_ui(&app, &st, &inputs, false);
                 }
             }
         });

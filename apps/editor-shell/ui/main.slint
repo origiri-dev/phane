@@ -103,6 +103,89 @@ export component MainWindow inherits Window {
     in-out property <string> clip-source-id: "";
     in-out property <bool> clip-invert: false;
 
+    // M4: Inputs, Events, StateMachine, Reactions
+    in-out property <bool> has-input-number: false;
+    in-out property <float> in-num-default: 0.0;
+    in-out property <float> in-num-min: -1.0;
+    in-out property <float> in-num-max: 1.0;
+
+    in-out property <bool> has-input-bool: false;
+    in-out property <bool> in-bool-default: false;
+
+    in-out property <bool> has-event: false;
+    in-out property <string> event-payload: "";
+
+    in-out property <bool> has-state-machine: false;
+
+    in-out property <bool> has-layer: false;
+    in-out property <int> layer-blend: 0;
+    in-out property <float> layer-weight: 1.0;
+    in-out property <string> layer-entry-label: "";
+
+    in-out property <bool> has-anim-state: false;
+    in-out property <string> state-anim-label: "";
+    in-out property <float> state-speed: 1.0;
+
+    in-out property <bool> has-blend1d: false;
+    in-out property <string> blend1d-input-label: "";
+
+    in-out property <bool> has-blend-point1d: false;
+    in-out property <string> bp1d-anim-label: "";
+    in-out property <float> bp1d-value: 0.0;
+
+    in-out property <bool> has-blend2d: false;
+    in-out property <string> blend2d-input-x-label: "";
+    in-out property <string> blend2d-input-y-label: "";
+
+    in-out property <bool> has-blend-point2d: false;
+    in-out property <string> bp2d-anim-label: "";
+    in-out property <float> bp2d-x: 0.0;
+    in-out property <float> bp2d-y: 0.0;
+
+    in-out property <bool> has-direct-blend: false;
+
+    in-out property <bool> has-direct-entry: false;
+    in-out property <string> de-anim-label: "";
+    in-out property <string> de-weight-input-label: "";
+
+    in-out property <bool> has-transition: false;
+    in-out property <string> tr-to-label: "";
+    in-out property <float> tr-duration: 0.2;
+    in-out property <float> tr-exit-time: -1.0;
+    in-out property <float> tr-delay-min: 0.0;
+    in-out property <float> tr-delay-max: 0.0;
+
+    in-out property <bool> has-condition: false;
+    in-out property <string> cond-input-label: "";
+    in-out property <int> cond-op: 0;
+    in-out property <float> cond-value: 0.0;
+
+    in-out property <bool> has-hit-area: false;
+    in-out property <int> hit-shape: 0;
+    in-out property <string> hit-mesh-label: "";
+
+    in-out property <bool> has-listener: false;
+    in-out property <int> listener-event: 4;
+
+    in-out property <bool> has-set-input: false;
+    in-out property <string> set-input-label: "";
+    in-out property <float> set-input-value: 1.0;
+
+    in-out property <bool> has-fire-trigger: false;
+    in-out property <string> fire-trigger-label: "";
+
+    in-out property <bool> has-emit-event: false;
+    in-out property <string> emit-event-label: "";
+
+    in-out property <bool> has-pointer-follow: false;
+    in-out property <string> pf-origin-label: "";
+    in-out property <string> pf-input-x-label: "";
+    in-out property <string> pf-input-y-label: "";
+    in-out property <float> pf-range-x: 150.0;
+    in-out property <float> pf-range-y: 150.0;
+    in-out property <float> pf-smoothing: 0.12;
+    in-out property <int> pf-active: 0;
+
     // Preview panel data
     in-out property <[InputRow]> preview-inputs: [];
     in-out property <[string]> preview-events: [];
@@ -179,6 +262,21 @@ export component MainWindow inherits Window {
     callback soft-body-changed(float, float, int, float, float, float);
     callback bone-dynamics-changed(int, float, float, float, float, float);
     callback clip-invert-changed(bool);
+    callback cycle-ref(string, int);
+    callback authoring-action(string);
+    callback input-number-changed(float, float, float);
+    callback input-bool-changed(bool);
+    callback event-payload-changed(string);
+    callback layer-changed(int, float);
+    callback anim-state-speed-changed(float);
+    callback blend-point1d-changed(float);
+    callback blend-point2d-changed(float, float);
+    callback transition-changed(float, float, float, float);
+    callback condition-changed(int, float);
+    callback hit-shape-changed(int);
+    callback listener-event-changed(int);
+    callback set-input-value-changed(float);
+    callback pointer-follow-changed(float, float, float, int);
 
     // Preview Callbacks
     callback preview-set-bool(string, bool);
@@ -498,6 +596,68 @@ export component MainWindow inherits Window {
                             has-clip-mask: root.has-clip-mask;
                             clip-source-id: root.clip-source-id;
                             clip-invert <=> root.clip-invert;
+                            has-input-number: root.has-input-number;
+                            in-num-default <=> root.in-num-default;
+                            in-num-min <=> root.in-num-min;
+                            in-num-max <=> root.in-num-max;
+                            has-input-bool: root.has-input-bool;
+                            in-bool-default <=> root.in-bool-default;
+                            has-event: root.has-event;
+                            event-payload <=> root.event-payload;
+                            has-state-machine: root.has-state-machine;
+                            has-layer: root.has-layer;
+                            layer-blend <=> root.layer-blend;
+                            layer-weight <=> root.layer-weight;
+                            layer-entry-label: root.layer-entry-label;
+                            has-anim-state: root.has-anim-state;
+                            state-anim-label: root.state-anim-label;
+                            state-speed <=> root.state-speed;
+                            has-blend1d: root.has-blend1d;
+                            blend1d-input-label: root.blend1d-input-label;
+                            has-blend-point1d: root.has-blend-point1d;
+                            bp1d-anim-label: root.bp1d-anim-label;
+                            bp1d-value <=> root.bp1d-value;
+                            has-blend2d: root.has-blend2d;
+                            blend2d-input-x-label: root.blend2d-input-x-label;
+                            blend2d-input-y-label: root.blend2d-input-y-label;
+                            has-blend-point2d: root.has-blend-point2d;
+                            bp2d-anim-label: root.bp2d-anim-label;
+                            bp2d-x <=> root.bp2d-x;
+                            bp2d-y <=> root.bp2d-y;
+                            has-direct-blend: root.has-direct-blend;
+                            has-direct-entry: root.has-direct-entry;
+                            de-anim-label: root.de-anim-label;
+                            de-weight-input-label: root.de-weight-input-label;
+                            has-transition: root.has-transition;
+                            tr-to-label: root.tr-to-label;
+                            tr-duration <=> root.tr-duration;
+                            tr-exit-time <=> root.tr-exit-time;
+                            tr-delay-min <=> root.tr-delay-min;
+                            tr-delay-max <=> root.tr-delay-max;
+                            has-condition: root.has-condition;
+                            cond-input-label: root.cond-input-label;
+                            cond-op <=> root.cond-op;
+                            cond-value <=> root.cond-value;
+                            has-hit-area: root.has-hit-area;
+                            hit-shape <=> root.hit-shape;
+                            hit-mesh-label: root.hit-mesh-label;
+                            has-listener: root.has-listener;
+                            listener-event <=> root.listener-event;
+                            has-set-input: root.has-set-input;
+                            set-input-label: root.set-input-label;
+                            set-input-value <=> root.set-input-value;
+                            has-fire-trigger: root.has-fire-trigger;
+                            fire-trigger-label: root.fire-trigger-label;
+                            has-emit-event: root.has-emit-event;
+                            emit-event-label: root.emit-event-label;
+                            has-pointer-follow: root.has-pointer-follow;
+                            pf-origin-label: root.pf-origin-label;
+                            pf-input-x-label: root.pf-input-x-label;
+                            pf-input-y-label: root.pf-input-y-label;
+                            pf-range-x <=> root.pf-range-x;
+                            pf-range-y <=> root.pf-range-y;
+                            pf-smoothing <=> root.pf-smoothing;
+                            pf-active <=> root.pf-active;
                             preview-inputs: root.preview-inputs;
                             preview-events: root.preview-events;
 
@@ -516,6 +676,21 @@ export component MainWindow inherits Window {
                             soft-body-changed(st, d, it, an, g, in_) => { root.soft-body-changed(st, d, it, an, g, in_); }
                             bone-dynamics-changed(ch, st, d, g, in_, lim) => { root.bone-dynamics-changed(ch, st, d, g, in_, lim); }
                             clip-invert-changed(inv) => { root.clip-invert-changed(inv); }
+                            cycle-ref(s, d) => { root.cycle-ref(s, d); }
+                            authoring-action(a) => { root.authoring-action(a); }
+                            input-number-changed(d, mn, mx) => { root.input-number-changed(d, mn, mx); }
+                            input-bool-changed(v) => { root.input-bool-changed(v); }
+                            event-payload-changed(p) => { root.event-payload-changed(p); }
+                            layer-changed(b, w) => { root.layer-changed(b, w); }
+                            anim-state-speed-changed(s) => { root.anim-state-speed-changed(s); }
+                            blend-point1d-changed(v) => { root.blend-point1d-changed(v); }
+                            blend-point2d-changed(x, y) => { root.blend-point2d-changed(x, y); }
+                            transition-changed(d, ex, mn, mx) => { root.transition-changed(d, ex, mn, mx); }
+                            condition-changed(op, v) => { root.condition-changed(op, v); }
+                            hit-shape-changed(sh) => { root.hit-shape-changed(sh); }
+                            listener-event-changed(ev) => { root.listener-event-changed(ev); }
+                            set-input-value-changed(v) => { root.set-input-value-changed(v); }
+                            pointer-follow-changed(rx, ry, sm, act) => { root.pointer-follow-changed(rx, ry, sm, act); }
                             preview-set-bool(n, v) => { root.preview-set-bool(n, v); }
                             preview-fire(n) => { root.preview-fire(n); }
                             preview-set-number(n, v) => { root.preview-set-number(n, v); }

@@ -19,6 +19,35 @@ export struct InputRow {
     maximum: float,
 }
 
+component RefPickerRow inherits PropertyRow {
+    in property <string> ref-label;
+    callback prev();
+    callback next();
+
+    HorizontalLayout {
+        spacing: Tokens.spacing-small;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.ref-label;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        ActionButton {
+            text: "<";
+            clicked => { root.prev(); }
+        }
+
+        ActionButton {
+            text: ">";
+            clicked => { root.next(); }
+        }
+    }
+}
+
 export component PropertiesPanel inherits Rectangle {
     in property <bool> preview-mode: false;
     // 0 = Select, 1 = Mesh, 2 = PinPaint
@@ -89,6 +118,89 @@ export component PropertiesPanel inherits Rectangle {
     in property <string> clip-source-id: "";
     in-out property <bool> clip-invert: false;
 
+    // M4: Inputs, Events, StateMachine, Reactions
+    in property <bool> has-input-number: false;
+    in-out property <float> in-num-default: 0.0;
+    in-out property <float> in-num-min: -1.0;
+    in-out property <float> in-num-max: 1.0;
+
+    in property <bool> has-input-bool: false;
+    in-out property <bool> in-bool-default: false;
+
+    in property <bool> has-event: false;
+    in-out property <string> event-payload: "";
+
+    in property <bool> has-state-machine: false;
+
+    in property <bool> has-layer: false;
+    in-out property <int> layer-blend: 0; // 0 = override, 1 = additive
+    in-out property <float> layer-weight: 1.0;
+    in property <string> layer-entry-label: "";
+
+    in property <bool> has-anim-state: false;
+    in property <string> state-anim-label: "";
+    in-out property <float> state-speed: 1.0;
+
+    in property <bool> has-blend1d: false;
+    in property <string> blend1d-input-label: "";
+
+    in property <bool> has-blend-point1d: false;
+    in property <string> bp1d-anim-label: "";
+    in-out property <float> bp1d-value: 0.0;
+
+    in property <bool> has-blend2d: false;
+    in property <string> blend2d-input-x-label: "";
+    in property <string> blend2d-input-y-label: "";
+
+    in property <bool> has-blend-point2d: false;
+    in property <string> bp2d-anim-label: "";
+    in-out property <float> bp2d-x: 0.0;
+    in-out property <float> bp2d-y: 0.0;
+
+    in property <bool> has-direct-blend: false;
+
+    in property <bool> has-direct-entry: false;
+    in property <string> de-anim-label: "";
+    in property <string> de-weight-input-label: "";
+
+    in property <bool> has-transition: false;
+    in property <string> tr-to-label: "";
+    in-out property <float> tr-duration: 0.2;
+    in-out property <float> tr-exit-time: -1.0;
+    in-out property <float> tr-delay-min: 0.0;
+    in-out property <float> tr-delay-max: 0.0;
+
+    in property <bool> has-condition: false;
+    in property <string> cond-input-label: "";
+    in-out property <int> cond-op: 0; // 0..6
+    in-out property <float> cond-value: 0.0;
+
+    in property <bool> has-hit-area: false;
+    in-out property <int> hit-shape: 0; // 0 = polygon, 1 = mesh
+    in property <string> hit-mesh-label: "";
+
+    in property <bool> has-listener: false;
+    in-out property <int> listener-event: 4; // 0..4
+
+    in property <bool> has-set-input: false;
+    in property <string> set-input-label: "";
+    in-out property <float> set-input-value: 1.0;
+
+    in property <bool> has-fire-trigger: false;
+    in property <string> fire-trigger-label: "";
+
+    in property <bool> has-emit-event: false;
+    in property <string> emit-event-label: "";
+
+    in property <bool> has-pointer-follow: false;
+    in property <string> pf-origin-label: "";
+    in property <string> pf-input-x-label: "";
+    in property <string> pf-input-y-label: "";
+    in-out property <float> pf-range-x: 150.0;
+    in-out property <float> pf-range-y: 150.0;
+    in-out property <float> pf-smoothing: 0.12;
+    in-out property <int> pf-active: 0; // 0 = always, 1 = hover, 2 = pressed
+
     // Preview controls
     in property <[InputRow]> preview-inputs: [];
     in property <[string]> preview-events: [];
@@ -108,6 +220,21 @@ export component PropertiesPanel inherits Rectangle {
     callback soft-body-changed(float, float, int, float, float, float);
     callback bone-dynamics-changed(int, float, float, float, float, float);
     callback clip-invert-changed(bool);
+    callback cycle-ref(string, int);
+    callback authoring-action(string);
+    callback input-number-changed(float, float, float);
+    callback input-bool-changed(bool);
+    callback event-payload-changed(string);
+    callback layer-changed(int, float);
+    callback anim-state-speed-changed(float);
+    callback blend-point1d-changed(float);
+    callback blend-point2d-changed(float, float);
+    callback transition-changed(float, float, float, float);
+    callback condition-changed(int, float);
+    callback hit-shape-changed(int);
+    callback listener-event-changed(int);
+    callback set-input-value-changed(float);
+    callback pointer-follow-changed(float, float, float, int);
 
     callback preview-set-bool(string, bool);
     callback preview-fire(string);
@@ -330,6 +457,20 @@ export component PropertiesPanel inherits Rectangle {
                             }
                         }
                     }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ Number"; clicked => { root.authoring-action("add_input_number"); } }
+                        ActionButton { text: "+ Bool"; clicked => { root.authoring-action("add_input_bool"); } }
+                        ActionButton { text: "+ Trigger"; clicked => { root.authoring-action("add_input_trigger"); } }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ Event"; clicked => { root.authoring-action("add_event"); } }
+                        ActionButton { text: "+ StateMachine"; clicked => { root.authoring-action("add_state_machine"); } }
+                        ActionButton { text: "+ Gaze"; clicked => { root.authoring-action("add_pointer_follow"); } }
+                    }
                 }
 
                 if root.has-transform: PropertySection {
@@ -421,6 +562,11 @@ export component PropertiesPanel inherits Rectangle {
                                 root.transform-changed(root.node-x, root.node-y, root.node-rotation, root.node-scale-x, root.node-scale-y, root.node-opacity);
                             }
                         }
+                    }
+
+                    ActionButton {
+                        text: "+ HitArea";
+                        clicked => { root.authoring-action("add_hit_area"); }
                     }
                 }
 
@@ -736,20 +882,511 @@ export component PropertiesPanel inherits Rectangle {
                     title: "ClipMask";
                     show-divider: true;
 
-                    PropertyRow {
+                    RefPickerRow {
                         label: "Source";
-                        Text {
-                            text: root.clip-source-id;
-                            color: Tokens.on(Ground.surface).text-secondary;
-                            font-size: Tokens.font-size-small;
-                            vertical-alignment: center;
-                        }
+                        ref-label: root.clip-source-id;
+                        prev => { root.cycle-ref("clip_source", -1); }
+                        next => { root.cycle-ref("clip_source", 1); }
                     }
 
                     CheckBox {
                         text: "Invert Mask";
                         checked <=> root.clip-invert;
                         toggled(v) => { root.clip-invert-changed(v); }
+                    }
+                }
+
+                if root.has-input-number: PropertySection {
+                    title: "InputNumber";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "Default";
+                        NumberInput {
+                            minimum: -10000; maximum: 10000; step: 0.1; decimals: 2;
+                            value <=> root.in-num-default;
+                            value-changed => { root.input-number-changed(root.in-num-default, root.in-num-min, root.in-num-max); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Min";
+                        NumberInput {
+                            minimum: -10000; maximum: 10000; step: 0.1; decimals: 2;
+                            value <=> root.in-num-min;
+                            value-changed => { root.input-number-changed(root.in-num-default, root.in-num-min, root.in-num-max); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Max";
+                        NumberInput {
+                            minimum: -10000; maximum: 10000; step: 0.1; decimals: 2;
+                            value <=> root.in-num-max;
+                            value-changed => { root.input-number-changed(root.in-num-default, root.in-num-min, root.in-num-max); }
+                        }
+                    }
+                }
+
+                if root.has-input-bool: PropertySection {
+                    title: "InputBool";
+                    show-divider: true;
+                    CheckBox {
+                        text: "Default True";
+                        checked <=> root.in-bool-default;
+                        toggled(v) => { root.input-bool-changed(v); }
+                    }
+                }
+
+                if root.has-event: PropertySection {
+                    title: "Event";
+                    show-divider: true;
+                    PropertyRow {
+                        label: "Payload";
+                        TextField {
+                            text <=> root.event-payload;
+                            placeholder-text: "(optional payload)";
+                            accepted => { root.event-payload-changed(root.event-payload); }
+                        }
+                    }
+                }
+
+                if root.has-state-machine: PropertySection {
+                    title: "StateMachine";
+                    show-divider: true;
+                    ActionButton {
+                        text: "+ Layer";
+                        clicked => { root.authoring-action("add_layer"); }
+                    }
+                }
+
+                if root.has-layer: PropertySection {
+                    title: "Layer";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Entry";
+                        ref-label: root.layer-entry-label;
+                        prev => { root.cycle-ref("entry", -1); }
+                        next => { root.cycle-ref("entry", 1); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ToggleButton {
+                            text: "Override";
+                            checked: root.layer-blend == 0;
+                            toggled => { root.layer-blend = 0; root.layer-changed(0, root.layer-weight); }
+                        }
+                        ToggleButton {
+                            text: "Additive";
+                            checked: root.layer-blend == 1;
+                            toggled => { root.layer-blend = 1; root.layer-changed(1, root.layer-weight); }
+                        }
+                    }
+
+                    PropertyRow {
+                        label: "Weight";
+                        NumberInput {
+                            minimum: 0; maximum: 1; step: 0.05; decimals: 2;
+                            value <=> root.layer-weight;
+                            value-changed => { root.layer-changed(root.layer-blend, root.layer-weight); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ State"; clicked => { root.authoring-action("add_anim_state"); } }
+                        ActionButton { text: "+ Blend1D"; clicked => { root.authoring-action("add_blend1d"); } }
+                        ActionButton { text: "+ Blend2D"; clicked => { root.authoring-action("add_blend2d"); } }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ Direct"; clicked => { root.authoring-action("add_direct_blend"); } }
+                        ActionButton { text: "+ Any Transition"; clicked => { root.authoring-action("add_transition"); } }
+                    }
+                }
+
+                if root.has-anim-state: PropertySection {
+                    title: "AnimationState";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Animation";
+                        ref-label: root.state-anim-label;
+                        prev => { root.cycle-ref("animation", -1); }
+                        next => { root.cycle-ref("animation", 1); }
+                    }
+
+                    PropertyRow {
+                        label: "Speed";
+                        NumberInput {
+                            minimum: -10; maximum: 10; step: 0.1; decimals: 2;
+                            value <=> root.state-speed;
+                            value-changed => { root.anim-state-speed-changed(root.state-speed); }
+                        }
+                    }
+
+                    ActionButton {
+                        text: "+ Transition";
+                        clicked => { root.authoring-action("add_transition"); }
+                    }
+                }
+
+                if root.has-blend1d: PropertySection {
+                    title: "Blend1D";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Input";
+                        ref-label: root.blend1d-input-label;
+                        prev => { root.cycle-ref("input", -1); }
+                        next => { root.cycle-ref("input", 1); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ Point"; clicked => { root.authoring-action("add_blend_point1d"); } }
+                        ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                    }
+                }
+
+                if root.has-blend-point1d: PropertySection {
+                    title: "BlendPoint1D";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Animation";
+                        ref-label: root.bp1d-anim-label;
+                        prev => { root.cycle-ref("animation", -1); }
+                        next => { root.cycle-ref("animation", 1); }
+                    }
+
+                    PropertyRow {
+                        label: "Value";
+                        NumberInput {
+                            minimum: -1000; maximum: 1000; step: 0.1; decimals: 2;
+                            value <=> root.bp1d-value;
+                            value-changed => { root.blend-point1d-changed(root.bp1d-value); }
+                        }
+                    }
+                }
+
+                if root.has-blend2d: PropertySection {
+                    title: "Blend2D";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Input X";
+                        ref-label: root.blend2d-input-x-label;
+                        prev => { root.cycle-ref("input_x", -1); }
+                        next => { root.cycle-ref("input_x", 1); }
+                    }
+
+                    RefPickerRow {
+                        label: "Input Y";
+                        ref-label: root.blend2d-input-y-label;
+                        prev => { root.cycle-ref("input_y", -1); }
+                        next => { root.cycle-ref("input_y", 1); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ Point"; clicked => { root.authoring-action("add_blend_point2d"); } }
+                        ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                    }
+                }
+
+                if root.has-blend-point2d: PropertySection {
+                    title: "BlendPoint2D";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Animation";
+                        ref-label: root.bp2d-anim-label;
+                        prev => { root.cycle-ref("animation", -1); }
+                        next => { root.cycle-ref("animation", 1); }
+                    }
+
+                    PropertyRow {
+                        label: "X";
+                        NumberInput {
+                            minimum: -1000; maximum: 1000; step: 0.1; decimals: 2;
+                            value <=> root.bp2d-x;
+                            value-changed => { root.blend-point2d-changed(root.bp2d-x, root.bp2d-y); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Y";
+                        NumberInput {
+                            minimum: -1000; maximum: 1000; step: 0.1; decimals: 2;
+                            value <=> root.bp2d-y;
+                            value-changed => { root.blend-point2d-changed(root.bp2d-x, root.bp2d-y); }
+                        }
+                    }
+                }
+
+                if root.has-direct-blend: PropertySection {
+                    title: "DirectBlend";
+                    show-divider: true;
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ Entry"; clicked => { root.authoring-action("add_direct_entry"); } }
+                        ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                    }
+                }
+
+                if root.has-direct-entry: PropertySection {
+                    title: "DirectEntry";
+                    show-divider: true;
+                    RefPickerRow {
+                        label: "Animation";
+                        ref-label: root.de-anim-label;
+                        prev => { root.cycle-ref("animation", -1); }
+                        next => { root.cycle-ref("animation", 1); }
+                    }
+                    RefPickerRow {
+                        label: "Weight";
+                        ref-label: root.de-weight-input-label;
+                        prev => { root.cycle-ref("weight_input", -1); }
+                        next => { root.cycle-ref("weight_input", 1); }
+                    }
+                }
+
+                if root.has-transition: PropertySection {
+                    title: "Transition";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "To State";
+                        ref-label: root.tr-to-label;
+                        prev => { root.cycle-ref("to", -1); }
+                        next => { root.cycle-ref("to", 1); }
+                    }
+
+                    PropertyRow {
+                        label: "Fade";
+                        NumberInput {
+                            minimum: 0; maximum: 10; step: 0.05; decimals: 2; suffix: "s";
+                            value <=> root.tr-duration;
+                            value-changed => { root.transition-changed(root.tr-duration, root.tr-exit-time, root.tr-delay-min, root.tr-delay-max); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Exit Time";
+                        NumberInput {
+                            minimum: -1; maximum: 1; step: 0.1; decimals: 2;
+                            value <=> root.tr-exit-time;
+                            value-changed => { root.transition-changed(root.tr-duration, root.tr-exit-time, root.tr-delay-min, root.tr-delay-max); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Delay Min";
+                        NumberInput {
+                            minimum: 0; maximum: 60; step: 0.2; decimals: 2; suffix: "s";
+                            value <=> root.tr-delay-min;
+                            value-changed => { root.transition-changed(root.tr-duration, root.tr-exit-time, root.tr-delay-min, root.tr-delay-max); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Delay Max";
+                        NumberInput {
+                            minimum: 0; maximum: 60; step: 0.2; decimals: 2; suffix: "s";
+                            value <=> root.tr-delay-max;
+                            value-changed => { root.transition-changed(root.tr-duration, root.tr-exit-time, root.tr-delay-min, root.tr-delay-max); }
+                        }
+                    }
+
+                    ActionButton {
+                        text: "+ Condition";
+                        clicked => { root.authoring-action("add_condition"); }
+                    }
+                }
+
+                if root.has-condition: PropertySection {
+                    title: "Condition";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Input";
+                        ref-label: root.cond-input-label;
+                        prev => { root.cycle-ref("input", -1); }
+                        next => { root.cycle-ref("input", 1); }
+                    }
+
+                    PropertyRow {
+                        label: "Operator";
+                        ActionButton {
+                            text: root.cond-op == 0 ? "==" : (root.cond-op == 1 ? "!=" : (root.cond-op == 2 ? "<" : (root.cond-op == 3 ? "<=" : (root.cond-op == 4 ? ">" : (root.cond-op == 5 ? ">=" : "triggered")))));
+                            clicked => {
+                                root.cond-op = Math.mod(root.cond-op + 1, 7);
+                                root.condition-changed(root.cond-op, root.cond-value);
+                            }
+                        }
+                    }
+
+                    if root.cond-op != 6: PropertyRow {
+                        label: "Value";
+                        NumberInput {
+                            minimum: -1000; maximum: 1000; step: 0.1; decimals: 2;
+                            value <=> root.cond-value;
+                            value-changed => { root.condition-changed(root.cond-op, root.cond-value); }
+                        }
+                    }
+                }
+
+                if root.has-hit-area: PropertySection {
+                    title: "HitArea";
+                    show-divider: true;
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ToggleButton {
+                            text: "Polygon";
+                            checked: root.hit-shape == 0;
+                            toggled => { root.hit-shape = 0; root.hit-shape-changed(0); }
+                        }
+                        ToggleButton {
+                            text: "Mesh";
+                            checked: root.hit-shape == 1;
+                            toggled => { root.hit-shape = 1; root.hit-shape-changed(1); }
+                        }
+                    }
+
+                    if root.hit-shape == 1: RefPickerRow {
+                        label: "Sprite";
+                        ref-label: root.hit-mesh-label;
+                        prev => { root.cycle-ref("mesh", -1); }
+                        next => { root.cycle-ref("mesh", 1); }
+                    }
+
+                    ActionButton {
+                        text: "+ Listener";
+                        clicked => { root.authoring-action("add_listener"); }
+                    }
+                }
+
+                if root.has-listener: PropertySection {
+                    title: "Listener";
+                    show-divider: true;
+
+                    PropertyRow {
+                        label: "Event";
+                        ActionButton {
+                            text: root.listener-event == 0 ? "Enter" : (root.listener-event == 1 ? "Exit" : (root.listener-event == 2 ? "Down" : (root.listener-event == 3 ? "Up" : "Click")));
+                            clicked => {
+                                root.listener-event = Math.mod(root.listener-event + 1, 5);
+                                root.listener-event-changed(root.listener-event);
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        ActionButton { text: "+ SetInput"; clicked => { root.authoring-action("add_set_input"); } }
+                        ActionButton { text: "+ Trigger"; clicked => { root.authoring-action("add_fire_trigger"); } }
+                        ActionButton { text: "+ Event"; clicked => { root.authoring-action("add_emit_event"); } }
+                    }
+                }
+
+                if root.has-set-input: PropertySection {
+                    title: "SetInput Action";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Input";
+                        ref-label: root.set-input-label;
+                        prev => { root.cycle-ref("input", -1); }
+                        next => { root.cycle-ref("input", 1); }
+                    }
+
+                    PropertyRow {
+                        label: "Value";
+                        NumberInput {
+                            minimum: -1000; maximum: 1000; step: 0.1; decimals: 2;
+                            value <=> root.set-input-value;
+                            value-changed => { root.set-input-value-changed(root.set-input-value); }
+                        }
+                    }
+                }
+
+                if root.has-fire-trigger: PropertySection {
+                    title: "FireTrigger Action";
+                    show-divider: true;
+                    RefPickerRow {
+                        label: "Trigger";
+                        ref-label: root.fire-trigger-label;
+                        prev => { root.cycle-ref("input", -1); }
+                        next => { root.cycle-ref("input", 1); }
+                    }
+                }
+
+                if root.has-emit-event: PropertySection {
+                    title: "EmitEvent Action";
+                    show-divider: true;
+                    RefPickerRow {
+                        label: "Event";
+                        ref-label: root.emit-event-label;
+                        prev => { root.cycle-ref("event", -1); }
+                        next => { root.cycle-ref("event", 1); }
+                    }
+                }
+
+                if root.has-pointer-follow: PropertySection {
+                    title: "PointerFollow";
+                    show-divider: true;
+
+                    RefPickerRow {
+                        label: "Origin";
+                        ref-label: root.pf-origin-label;
+                        prev => { root.cycle-ref("origin", -1); }
+                        next => { root.cycle-ref("origin", 1); }
+                    }
+                    RefPickerRow {
+                        label: "Input X";
+                        ref-label: root.pf-input-x-label;
+                        prev => { root.cycle-ref("input_x", -1); }
+                        next => { root.cycle-ref("input_x", 1); }
+                    }
+                    RefPickerRow {
+                        label: "Input Y";
+                        ref-label: root.pf-input-y-label;
+                        prev => { root.cycle-ref("input_y", -1); }
+                        next => { root.cycle-ref("input_y", 1); }
+                    }
+
+                    PropertyRow {
+                        label: "Range X";
+                        NumberInput {
+                            minimum: 1; maximum: 4000; step: 10; decimals: 0; suffix: "px";
+                            value <=> root.pf-range-x;
+                            value-changed => { root.pointer-follow-changed(root.pf-range-x, root.pf-range-y, root.pf-smoothing, root.pf-active); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Range Y";
+                        NumberInput {
+                            minimum: 1; maximum: 4000; step: 10; decimals: 0; suffix: "px";
+                            value <=> root.pf-range-y;
+                            value-changed => { root.pointer-follow-changed(root.pf-range-x, root.pf-range-y, root.pf-smoothing, root.pf-active); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Smoothing";
+                        NumberInput {
+                            minimum: 0; maximum: 5; step: 0.02; decimals: 2; suffix: "s";
+                            value <=> root.pf-smoothing;
+                            value-changed => { root.pointer-follow-changed(root.pf-range-x, root.pf-range-y, root.pf-smoothing, root.pf-active); }
+                        }
+                    }
+                    PropertyRow {
+                        label: "Active";
+                        ActionButton {
+                            text: root.pf-active == 0 ? "Always" : (root.pf-active == 1 ? "Hover" : "Pressed");
+                            clicked => {
+                                root.pf-active = Math.mod(root.pf-active + 1, 3);
+                                root.pointer-follow-changed(root.pf-range-x, root.pf-range-y, root.pf-smoothing, root.pf-active);
+                            }
+                        }
                     }
                 }
             }

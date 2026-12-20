@@ -252,7 +252,7 @@ impl OverlayRenderer {
                 origin_color,
             );
 
-            // Active sprite wireframe & bounding box.
+            // Selected sprite wireframe & bounding box.
             let wire_color = premul(0.45, 0.80, 1.0, 0.45);
             for &(a, b) in &data.selected_wireframe {
                 push_line(
@@ -261,6 +261,17 @@ impl OverlayRenderer {
                     transform.transform_point2(b),
                     vp,
                     wire_color,
+                );
+            }
+            // Selected HitArea polygon outline (emerald green).
+            let hit_color = premul(0.28, 0.92, 0.56, 0.92);
+            for &(a, b) in &data.hit_area_outline {
+                push_line(
+                    &mut self.line_verts,
+                    transform.transform_point2(a),
+                    transform.transform_point2(b),
+                    vp,
+                    hit_color,
                 );
             }
             if tool == EditTool::Select
