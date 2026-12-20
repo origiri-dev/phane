@@ -1,5 +1,7 @@
 //! Slint UI shell component and bindings for Orie editor.
 
+pub mod theme;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -28,6 +30,8 @@ pub fn to_pane_cell(info: &CellInfo) -> PaneCell {
         view_type: SharedString::from(info.view_type.as_str()),
         title: SharedString::from(info.title.as_str()),
         active: info.active,
+        // Every pane shows a fixed view and none can be switched.
+        locked: false,
         menus: ModelRc::new(VecModel::from(menus_for(info.view_type.as_str()))),
     }
 }

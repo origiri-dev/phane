@@ -10,8 +10,10 @@ build = "build.rs"
 orie-shell-state = { workspace = true }
 # ---
 origiri = { workspace = true }
+origiri-appearance = { workspace = true }
 origiri-icons = { workspace = true }
 origiri-panes = { workspace = true }
+origiri-theme = { workspace = true }
 slint = { workspace = true }
 
 [build-dependencies]

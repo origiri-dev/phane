@@ -20,6 +20,18 @@ use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 slint::include_modules!();
 
+origiri_appearance::bind_tokens!(Theme = Tokens);
+
+/// The platform's own look, following the system's mode and accent.
+fn native_theme() -> origiri_theme::ThemeSettings {
+    origiri_theme::ThemeSettings {
+        look: origiri_theme::Look::Native,
+        mode: origiri_theme::Mode::System,
+        accent: origiri_theme::Accent::System,
+        ..origiri_theme::ThemeSettings::default()
+    }
+}
+
 /// Character pixels per texture pixel of the image shown, for a sharp picture.
 const SUPERSAMPLE: f32 = 2.0;
 /// The image's share of the stage (matches `viewer.slint`).
@@ -53,9 +65,12 @@ fn main() -> Result<()> {
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
             ViewportBridge::recommended_wgpu_settings(),
         ))
+        .with_winit_window_attributes_hook(origiri_appearance::window_attributes)
         .select()
         .context("selecting Slint's wgpu renderer")?;
     let ui = ViewerWindow::new()?;
+    let appearance = origiri_appearance::Appearance::<Theme>::new(native_theme());
+    appearance.attach(&ui);
     ui.set_character_name(file.meta().name.as_str().into());
 
     let character = Rc::new(RefCell::new(file.instantiate()));

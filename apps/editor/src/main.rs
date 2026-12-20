@@ -793,9 +793,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = ViewportBridge::recommended_wgpu_settings();
     slint::BackendSelector::new()
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(settings))
+        .with_winit_window_attributes_hook(origiri_appearance::window_attributes)
         .select()?;
 
     let app = MainWindow::new()?;
+    let appearance = orie_editor_shell::theme::Appearance::new(orie_editor_shell::theme::native());
+    appearance.attach(&app);
     let cells_model: Rc<VecModel<orie_editor_shell::PaneCell>> = Rc::new(VecModel::default());
     let pane_state = Rc::new(RefCell::new(PaneState::new()));
     app.set_pane_cells(ModelRc::from(cells_model));
