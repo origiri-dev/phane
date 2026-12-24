@@ -1,5 +1,5 @@
 //! The keyboard shortcut editor: connects origiri's `ShortcutsView`, shown
-//! by the shell's `ShortcutDialog`, to Orie's keymap.
+//! by the settings pane, to Orie's keymap.
 //!
 //! [`UiState`] is the one source of what the view shows. Every callback
 //! changes it (or the keymap) and then [`ShortcutEditor::refresh`] writes
@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use orie_editor_shell::{
-    KeyboardKey, MainWindow, ShortcutActionItem, ShortcutBindingItem, ShortcutCategoryGroup,
-    ShortcutCategoryOption, ShortcutConflictInfo, ShortcutKeyGroupItem, main_menus,
+    KeyboardKey, MainWindow, MenuIcons, ShortcutActionItem, ShortcutBindingItem, ShortcutCategoryGroup,
+    ShortcutCategoryOption, ShortcutConflictInfo, ShortcutKeyGroupItem, Shortcuts, check_preview, main_menus,
 };
 use orie_shell_state::Keymap;
 use origiri_shortcuts::{
@@ -98,11 +98,11 @@ impl ShortcutEditor {
     fn connect(self: &Rc<Self>, app: &MainWindow) {
         // Search and filters
         let this = self.clone();
-        app.on_shortcut_search_text_changed(move |text| {
+        app.global::<Shortcuts>().on_search_text_changed(move |text| {
             this.update(|ui| ui.search_text = text.into());
         });
         let this = self.clone();
-        app.on_shortcut_search_key_recorded(move |key, ctrl, shift, alt, meta| {
+        app.global::<Shortcuts>().on_search_key_recorded(move |key, ctrl, shift, alt, meta| {
             let key = normalize_key_name(&key);
             if !key.is_empty() && !is_modifier_only(&key) {
                 let stroke = KeyStroke::new(Modifiers::new(ctrl, shift, alt, meta), &key);
@@ -110,9 +110,9 @@ impl ShortcutEditor {
             }
         });
         let this = self.clone();
-        app.on_shortcut_search_key_cleared(move || this.update(|ui| ui.search_stroke = None));
+        app.global::<Shortcuts>().on_search_key_cleared(move || this.update(|ui| ui.search_stroke = None));
         let this = self.clone();
-        app.on_shortcut_category_toggled(move |category| {
+        app.global::<Shortcuts>().on_category_toggled(move |category| {
             this.update(
                 |ui| match ui.selected_categories.iter().position(|c| category == *c) {
                     Some(at) => drop(ui.selected_categories.remove(at)),
@@ -121,7 +121,7 @@ impl ShortcutEditor {
             );
         });
         let this = self.clone();
-        app.on_shortcut_status_filters_changed(move |modified, conflicts, unbound| {
+        app.global::<Shortcuts>().on_status_filters_changed(move |modified, conflicts, unbound| {
             this.update(|ui| {
                 ui.filter_modified = modified;
                 ui.filter_conflicts = conflicts;
@@ -129,7 +129,7 @@ impl ShortcutEditor {
             });
         });
         let this = self.clone();
-        app.on_shortcut_clear_filters(move || {
+        app.global::<Shortcuts>().on_clear_filters(move || {
             this.update(|ui| {
                 ui.selected_categories.clear();
                 ui.filter_modified = false;
@@ -138,7 +138,7 @@ impl ShortcutEditor {
             });
         });
         let this = self.clone();
-        app.on_shortcut_toggle_category_section(move |category| {
+        app.global::<Shortcuts>().on_toggle_category_section(move |category| {
             this.update(|ui| {
                 if !ui.collapsed_categories.remove(category.as_str()) {
                     ui.collapsed_categories.insert(category.into());
@@ -148,17 +148,17 @@ impl ShortcutEditor {
 
         // Keyboard mode
         let this = self.clone();
-        app.on_shortcut_keyboard_modifiers_changed(move |ctrl, shift, alt| {
+        app.global::<Shortcuts>().on_keyboard_modifiers_changed(move |ctrl, shift, alt| {
             this.update(|ui| ui.keyboard_modifiers = Modifiers::new(ctrl, shift, alt, false));
         });
         let this = self.clone();
-        app.on_shortcut_keyboard_key_clicked(move |id| {
+        app.global::<Shortcuts>().on_keyboard_key_clicked(move |id| {
             this.update(|ui| click_keyboard_key(ui, &id));
         });
 
         // Selecting an action and recording a binding
         let this = self.clone();
-        app.on_shortcut_select_action(move |id| {
+        app.global::<Shortcuts>().on_select_action(move |id| {
             this.update(|ui| {
                 if ui.selected_action_id == id.as_str() {
                     ui.selected_action_id.clear();
@@ -168,11 +168,11 @@ impl ShortcutEditor {
             });
         });
         let this = self.clone();
-        app.on_shortcut_capture_started(move |id| {
+        app.global::<Shortcuts>().on_capture_started(move |id| {
             this.start_capture(id.into(), None, Modifiers::NONE);
         });
         let this = self.clone();
-        app.on_shortcut_edit_binding(move |id, index| {
+        app.global::<Shortcuts>().on_edit_binding(move |id, index| {
             let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -182,7 +182,7 @@ impl ShortcutEditor {
             }
         });
         let this = self.clone();
-        app.on_shortcut_capture_modifiers_changed(move |ctrl, shift, alt, meta| {
+        app.global::<Shortcuts>().on_capture_modifiers_changed(move |ctrl, shift, alt, meta| {
             this.update(|ui| {
                 if let Some(capture) = &mut ui.capture {
                     capture.modifiers = Modifiers::new(ctrl, shift, alt, meta);
@@ -190,9 +190,9 @@ impl ShortcutEditor {
             });
         });
         let this = self.clone();
-        app.on_shortcut_capture_cancelled(move || this.update(|ui| ui.capture = None));
+        app.global::<Shortcuts>().on_capture_cancelled(move || this.update(|ui| ui.capture = None));
         let this = self.clone();
-        app.on_shortcut_key_captured(move |id, index, key, ctrl, shift, alt, meta, mode| {
+        app.global::<Shortcuts>().on_key_captured(move |id, index, key, ctrl, shift, alt, meta, mode| {
             let source = InputSource::from_token_id(&key);
             if source.is_empty() || source.key_id().is_some_and(is_modifier_only) {
                 return;
@@ -205,7 +205,7 @@ impl ShortcutEditor {
             this.bind(&id, usize::try_from(index).ok(), stroke);
         });
         let this = self.clone();
-        app.on_shortcut_update_binding_trigger(move |id, index, mode| {
+        app.global::<Shortcuts>().on_update_binding_trigger(move |id, index, mode| {
             let Ok(index) = usize::try_from(index) else {
                 return;
             };
@@ -216,11 +216,11 @@ impl ShortcutEditor {
             }
         });
         let this = self.clone();
-        app.on_shortcut_resolve_conflict(move |choice| this.resolve_conflict(&choice));
+        app.global::<Shortcuts>().on_resolve_conflict(move |choice| this.resolve_conflict(&choice));
 
         // Changing the keymap
         let this = self.clone();
-        app.on_shortcut_remove_binding(move |id, index| {
+        app.global::<Shortcuts>().on_remove_binding(move |id, index| {
             if let Ok(index) = usize::try_from(index) {
                 this.change("Shortcut removed", |keymap| {
                     keymap.remove_binding(&id, index)
@@ -228,15 +228,15 @@ impl ShortcutEditor {
             }
         });
         let this = self.clone();
-        app.on_shortcut_reset_action(move |id| {
+        app.global::<Shortcuts>().on_reset_action(move |id| {
             this.change("Action shortcut reset", |keymap| keymap.reset_action(&id));
         });
         let this = self.clone();
-        app.on_shortcut_reset_defaults(move || {
+        app.global::<Shortcuts>().on_reset_defaults(move || {
             this.change("Shortcuts reset to defaults", EngineKeymap::reset_all);
         });
         let this = self.clone();
-        app.on_shortcut_preset_selected(move |index| {
+        app.global::<Shortcuts>().on_preset_selected(move |index| {
             let preset = usize::try_from(index).ok().and_then(|index| {
                 let keymap = this.keymap.borrow();
                 let presets = keymap.engine().presets();
@@ -249,13 +249,13 @@ impl ShortcutEditor {
             }
         });
         let this = self.clone();
-        app.on_shortcut_create_preset(move |name| {
+        app.global::<Shortcuts>().on_create_preset(move |name| {
             this.change(&format!("Created preset: {name}"), |keymap| {
                 keymap.create_preset_from_current(&name);
             });
         });
         let this = self.clone();
-        app.on_shortcut_delete_preset(move || {
+        app.global::<Shortcuts>().on_delete_preset(move || {
             let active = this
                 .keymap
                 .borrow()
@@ -286,7 +286,8 @@ impl ShortcutEditor {
             ui.pending_conflict = None;
         });
         if let Some(app) = self.app.upgrade() {
-            app.set_main_menus(model(main_menus(&self.keymap.borrow())));
+            app.set_main_menus(model(main_menus(&self.keymap.borrow(), &app.global::<MenuIcons>())));
+            check_preview(&app);
         }
         let saved = match &self.keymap_path {
             Some(path) => self.keymap.borrow().save_to_file(path),
@@ -388,7 +389,7 @@ impl ShortcutEditor {
 
         // Filters
         let categories = engine.registry().categories();
-        app.set_shortcut_category_options(model(
+        app.global::<Shortcuts>().set_category_options(model(
             categories
                 .iter()
                 .map(|&category| ShortcutCategoryOption {
@@ -397,13 +398,13 @@ impl ShortcutEditor {
                 })
                 .collect(),
         ));
-        app.set_shortcut_active_filter_count(
+        app.global::<Shortcuts>().set_active_filter_count(
             (ui.selected_categories.len() + query.filters.len()) as i32,
         );
-        app.set_shortcut_filter_modified(ui.filter_modified);
-        app.set_shortcut_filter_conflicts(ui.filter_conflicts);
-        app.set_shortcut_filter_unbound(ui.filter_unbound);
-        app.set_shortcut_search_key_tokens(
+        app.global::<Shortcuts>().set_filter_modified(ui.filter_modified);
+        app.global::<Shortcuts>().set_filter_conflicts(ui.filter_conflicts);
+        app.global::<Shortcuts>().set_filter_unbound(ui.filter_unbound);
+        app.global::<Shortcuts>().set_search_key_tokens(
             ui.search_stroke.as_ref().map(tokens).unwrap_or_default(),
         );
 
@@ -414,7 +415,7 @@ impl ShortcutEditor {
             .map(|entry| action_item(engine, &entry.action, &entry.conflicts))
             .collect();
         let searching = !ui.search_text.trim().is_empty() || ui.search_stroke.is_some();
-        app.set_shortcut_category_groups(model(
+        app.global::<Shortcuts>().set_category_groups(model(
             categories
                 .iter()
                 .filter_map(|&category| {
@@ -432,10 +433,10 @@ impl ShortcutEditor {
                 })
                 .collect(),
         ));
-        app.set_shortcut_action_items(model(actions));
+        app.global::<Shortcuts>().set_action_items(model(actions));
 
         // Shortcuts
-        app.set_shortcut_key_groups(model(
+        app.global::<Shortcuts>().set_key_groups(model(
             engine
                 .by_shortcut(&query)
                 .iter()
@@ -449,14 +450,14 @@ impl ShortcutEditor {
         ));
 
         // The selected action, also when the search hides it
-        app.set_shortcut_selected_action_id(ui.selected_action_id.as_str().into());
+        app.global::<Shortcuts>().set_selected_action_id(ui.selected_action_id.as_str().into());
         if let Some(action) = engine.registry().get(&ui.selected_action_id) {
             let conflicts: Vec<Conflict> = engine
                 .bindings_for(&action.id)
                 .iter()
                 .flat_map(|stroke| engine.find_conflicts(&action.id, stroke))
                 .collect();
-            app.set_shortcut_selected_action(action_item(engine, action, &conflicts));
+            app.global::<Shortcuts>().set_selected_action(action_item(engine, action, &conflicts));
         }
 
         // Recording and conflicts
@@ -468,15 +469,15 @@ impl ShortcutEditor {
                 .into()
         };
         let capture = ui.capture.as_ref();
-        app.set_capturing_action_id(capture.map_or("", |c| c.action_id.as_str()).into());
-        app.set_capturing_action_label(capture.map(|c| label_of(&c.action_id)).unwrap_or_default());
-        app.set_shortcut_editing_binding_index(
+        app.global::<Shortcuts>().set_capturing_action_id(capture.map_or("", |c| c.action_id.as_str()).into());
+        app.global::<Shortcuts>().set_capturing_action_label(capture.map(|c| label_of(&c.action_id)).unwrap_or_default());
+        app.global::<Shortcuts>().set_editing_binding_index(
             capture
                 .and_then(|c| c.index)
                 .map_or(-1, |index| index as i32),
         );
-        app.set_shortcut_capture_trigger_mode(TriggerMode::Press.as_str().into());
-        app.set_shortcut_pending_conflict(
+        app.global::<Shortcuts>().set_capture_trigger_mode(TriggerMode::Press.as_str().into());
+        app.global::<Shortcuts>().set_pending_conflict(
             ui.pending_conflict
                 .as_ref()
                 .map(|pending| {
@@ -494,36 +495,36 @@ impl ShortcutEditor {
         );
 
         // Keyboard
-        app.set_shortcut_mod_ctrl(ui.keyboard_modifiers.ctrl);
-        app.set_shortcut_mod_shift(ui.keyboard_modifiers.shift);
-        app.set_shortcut_mod_alt(ui.keyboard_modifiers.alt);
+        app.global::<Shortcuts>().set_mod_ctrl(ui.keyboard_modifiers.ctrl);
+        app.global::<Shortcuts>().set_mod_shift(ui.keyboard_modifiers.shift);
+        app.global::<Shortcuts>().set_mod_alt(ui.keyboard_modifiers.alt);
         if let Some((keys, width_u, height_u)) = keyboard_keys(engine, &ui) {
-            app.set_shortcut_keyboard_width_u(width_u);
-            app.set_shortcut_keyboard_height_u(height_u);
+            app.global::<Shortcuts>().set_keyboard_width_u(width_u);
+            app.global::<Shortcuts>().set_keyboard_height_u(height_u);
             // Updated in place, so the keycaps under the pointer survive.
-            let current = app.get_shortcut_keyboard_keys();
+            let current = app.global::<Shortcuts>().get_keyboard_keys();
             match current.as_any().downcast_ref::<VecModel<KeyboardKey>>() {
                 Some(current) if current.row_count() == keys.len() => {
                     for (row, key) in keys.into_iter().enumerate() {
                         current.set_row_data(row, key);
                     }
                 }
-                _ => app.set_shortcut_keyboard_keys(model(keys)),
+                _ => app.global::<Shortcuts>().set_keyboard_keys(model(keys)),
             }
         }
 
         // Presets
-        app.set_shortcut_preset_names(model(
+        app.global::<Shortcuts>().set_preset_names(model(
             engine
                 .presets()
                 .iter()
                 .map(|p| p.name.as_str().into())
                 .collect(),
         ));
-        app.set_shortcut_active_preset_name(
+        app.global::<Shortcuts>().set_active_preset_name(
             engine.active_preset_name().unwrap_or("Default").into(),
         );
-        app.set_shortcut_active_preset_is_custom(engine.active_preset_is_custom());
+        app.global::<Shortcuts>().set_active_preset_is_custom(engine.active_preset_is_custom());
     }
 }
 

@@ -117,6 +117,7 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 [                         ][                       ][ 11                          ][ height ][ f32 ][ runtime ][ no ]
 [                         ][                       ][ 12                          ][ origin_x ][ f32, 0 to 1 ][ runtime ][ no ]
 [                         ][                       ][ 13                          ][ origin_y ][ f32, 0 to 1 ][ runtime ][ no ]
+[                         ][                       ][ 14                          ][ blend_space ][ enum: srgb, linear ][ runtime ][ no ]
 [ 2                       ][ Node                  ][ 20                          ][ x ][ f32 ][ runtime ][ yes ]
 [                         ][                       ][ 21                          ][ y ][ f32 ][ runtime ][ yes ]
 [                         ][                       ][ 22                          ][ rotation ][ f32, radians ][ runtime ][ yes ]
@@ -126,6 +127,7 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 [ 3 ][ Bone, a Node ][ 30 ][ length ][ f32 ][ runtime ][ yes ]]
 
 - `Character` is the root; a file holds exactly one. Nesting characters (Rive's nested artboards) is not part of the format: it complicates the state machine and the host API, and a desktop character does not need it. It can be added later as new types without breaking existing files.
+- `blend_space` is the space the character's colors are mixed in, by whatever draws it. Textures are premultiplied and scaled down in it at export.
 - A child `Bone` starts at the tip of its parent bone.
 
 ===[ Drawing ]
@@ -133,7 +135,7 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 @table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ][ Animatable ]
 [ 4                       ][ Sprite, a Node        ][ 40                          ][ texture ][ ref Texture ][ runtime ][ no ]
 [                         ][                       ][ 41                          ][ draw_order ][ int ][ runtime ][ yes ]
-[                         ][                       ][ 42                          ][ blend_mode ][ enum: normal, add, multiply, screen ][ runtime ][ no ]
+[                         ][                       ][ 42                          ][ blend_mode ][ enum, below ][ runtime ][ no ]
 [                         ][                       ][ 43                          ][ positions ][ accessor, f32 x2 ][ runtime ][ no ]
 [                         ][                       ][ 44                          ][ uvs ][ accessor, f32 x2 ][ runtime ][ no ]
 [                         ][                       ][ 45                          ][ triangles ][ accessor, u16 or u32 ][ runtime ][ no ]
@@ -145,13 +147,24 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 [                         ][                       ][ 54                          ][ dimensions ][ uint, 1 to 4 ][ runtime ][ no ]
 [ 6                       ][ Texture               ][ 60                          ][ source ][ string, path in the directory ][ editor ][ no ]
 [                         ][                       ][ 61                          ][ encoding ][ enum: rgba8, bc7, uastc ][ editor ][ no ]
-[ 7                       ][ ClipMask              ][ 70                          ][ source ][ ref Sprite ][ runtime ][ no ]
-[ ][ ][ 71 ][ invert ][ bool ][ runtime ][ no ]]
+[ 7                       ][ ClipMask              ][ 70                          ][ source ][ ref Sprite or Shape ][ runtime ][ no ]
+[                         ][                       ][ 71                          ][ invert ][ bool ][ runtime ][ no ]
+[ 45                      ][ Shape, a Node         ][ 450                         ][ verbs ][ accessor, u8 x1 ][ runtime ][ no ]
+[                         ][                       ][ 451                         ][ points ][ accessor, f32 x2 ][ runtime ][ no ]
+[                         ][                       ][ 452                         ][ fill ][ color, transparent for none ][ runtime ][ no ]
+[                         ][                       ][ 453                         ][ fill_rule ][ enum: non_zero, even_odd ][ runtime ][ no ]
+[                         ][                       ][ 454                         ][ stroke ][ color, transparent for none ][ runtime ][ no ]
+[                         ][                       ][ 455                         ][ stroke_width ][ f32 ][ runtime ][ no ]
+[                         ][                       ][ 456                         ][ stroke_cap ][ enum: butt, round, square ][ runtime ][ no ]
+[ ][ ][ 457 ][ stroke_join ][ enum: miter, round, bevel ][ runtime ][ no ]]
 
 - Every `Sprite` has a mesh; an undivided sprite is a single quad.
+- A `Shape` is a vector path. `verbs` are its steps (0 move, 1 line, 2 cubic, 3 close) and `points` what they use, in order: one point for a move or line, three for a cubic (two control points, then its end), none for a close.
+- A `Shape` has a sprite's `draw_order`, `blend_mode` and `vertex_offsets` (the same keys), one offset per point. Skins too have one entry per point. How the path is cut into triangles is up to the renderer and not part of the file.
+- `blend_mode` is normal, add, multiply, screen, overlay, darken, lighten, color_dodge, color_burn, hard_light, soft_light, difference, exclusion or subtract (W3C Compositing and Blending). Over a transparent background, a mode shows the sprite itself; a clip mask keeps shading inside the outline.
 - `byte_offset` is relative to the `.bin` file in the directory and to the BUFF chunk in `.orie`; export rewrites it.
 - `vertex_offsets` is not stored on the sprite: it is the target of deform keys (below).
-- A `ClipMask` is a child of the sprite it clips. Several masks clip to their union. Clipping (pupils to the white of the eye, for example) is required for illustrated characters.
+- A `ClipMask` is a child of the sprite or shape it clips, and names another. Several masks clip to their union. Clipping (pupils to the white of the eye, for example) is required for illustrated characters.
 - A `Texture`'s pixels are the TEXR chunk with the same index; `encoding` tells the exporter how to build it.
 
 ===[ Deformation ]
@@ -170,7 +183,7 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 [                         ][                       ][ 112                         ][ strength ][ f32, 0 to 1 ][ runtime ][ yes ]
 [ ][ ][ 113 ][ space ][ enum: world, local ][ runtime ][ no ]]
 
-- A `Skin` is a child of a sprite; its `SkinBone` children list the bones, and each vertex blends up to four of them by the weights.
+- A `Skin` is a child of a sprite or shape; its `SkinBone` children list the bones, and each vertex or path point blends up to four of them by the weights.
 - An `IkConstraint` sits on the end bone of a chain of `chain_length` bones. A `TransformConstraint` sits on the node it moves.
 
 ===[ Physics ]
@@ -205,16 +218,23 @@ Orie's own; Rive has none.
 [ 15                      ][ Track                 ][ 150                         ][ target ][ ref Component ][ runtime ][  ]
 [                         ][                       ][ 151                         ][ property ][ uint, an animatable property key ][ runtime ][  ]
 [ 16                      ][ KeyFrame, abstract    ][ 160                         ][ time ][ f32, seconds ][ runtime ][  ]
-[                         ][                       ][ 161                         ][ interpolation ][ enum: hold, linear, bezier ][ runtime ][  ]
-[                         ][                       ][ 162 to 165                  ][ bezier x1, y1, x2, y2 ][ f32 ][ runtime ][  ]
 [ 17                      ][ KeyFloat              ][ 170                         ][ value ][ f32 ][ runtime ][  ]
+[                         ][                       ][ 171                         ][ interpolation ][ enum: hold, linear, bezier ][ runtime ][  ]
+[                         ][                       ][ 172, 173                    ][ in handle: time, value ][ f32, seconds and the unit of the property ][ runtime ][  ]
+[                         ][                       ][ 174, 175                    ][ out handle: time, value ][ f32 ][ runtime ][  ]
+[                         ][                       ][ 176                         ][ handles ][ enum: auto, aligned, free ][ editor ][  ]
 [ 18                      ][ KeyInt                ][ 180                         ][ value ][ int ][ runtime ][  ]
 [ 19                      ][ KeyBool               ][ 190                         ][ value ][ bool ][ runtime ][  ]
 [ 20                      ][ KeyColor              ][ 200                         ][ value ][ color ][ runtime ][  ]
 [ 21                      ][ KeyDeform             ][ 210                         ][ offsets ][ accessor, f32 x2 per vertex ][ runtime ][  ]
+[                         ][                       ][ 211                         ][ interpolation ][ enum: hold, linear, bezier ][ runtime ][  ]
+[                         ][                       ][ 212 to 215                  ][ ease x1, y1, x2, y2 ][ f32 ][ runtime ][  ]
 [ 22 ][ KeyEvent ][ 220 ][ event ][ ref Event ][ runtime ]]
 
 - An `Animation` is a child of the character and lives in its own file in the directory form; its `Track`s and key frames are its children.
+- Tracks and keys must have an ID in the directory form: the timeline selects and edits them by it.
+- A key's `interpolation` says how to reach the next key. For a `KeyFloat`, `bezier` is the cubic from the key over its out handle and the next key's in handle; handles are offsets from their key in time and value, so a curve can overshoot between equal values. A handle that reaches past its segment is shortened to it with its slope unchanged, so every time has one value.
+- A `KeyDeform` has no single value a handle could be measured in. With `bezier`, its ease points shape the progress from its offsets (0) to the next key's (1), as in CSS.
 - `KeyDeform` keys a whole array of vertex offsets and interpolates between arrays (blend shapes): mouths, expressions. Rive keys each vertex coordinate separately instead.
 - Offsets are applied in the mesh's own space before skinning.
 - **Expressions are not a type.** An expression is an animation holding a single pose, played on an additive layer.
@@ -264,7 +284,7 @@ Orie's own; Rive has none.
 @table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ]
 [ 37                      ][ HitArea               ][ 370                         ][ shape ][ enum: polygon, mesh ][ runtime ][  ]
 [                         ][                       ][ 371                         ][ polygon ][ accessor, f32 x2 ][ runtime ][  ]
-[                         ][                       ][ 372                         ][ mesh ][ ref Sprite ][ runtime ][  ]
+[                         ][                       ][ 372                         ][ mesh ][ ref Sprite or Shape ][ runtime ][  ]
 [ 38                      ][ Listener              ][ 380                         ][ event ][ enum: enter, exit, down, up, click ][ runtime ][  ]
 [ 39                      ][ SetInput              ][ 390                         ][ input ][ ref input ][ runtime ][  ]
 [                         ][                       ][ 391                         ][ value ][ f32, 0 or 1 for a bool ][ runtime ][  ]
@@ -311,4 +331,9 @@ What a host (chlo, the editor's preview) does with a character, independent of h
 `` for event in character.drain_events() { … }
 ```
 
-Drawing is the runtime renderer's job and is the next design topic.
+Each frame the character yields what to draw as `laminis-render` items; `laminis-render` draws them without a GPU, `laminis-render-wgpu` with one.
+
+```
+`` character.set_scale(scale);                  // how large it is shown, so shapes stay smooth
+`` renderer.render_to_screen(encoder, view, size, background, &character.items(transform));
+```

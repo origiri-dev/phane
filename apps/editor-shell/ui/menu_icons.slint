@@ -1,0 +1,47 @@
+import { TablerIcons } from "@origiri-icons/icons.slint";
+
+// The icons of the menu entries, which are built from the actions and views
+// the editor has. An id without one shows none.
+export global MenuIcons {
+    // The icon of a pane's view type, by its id.
+    pure public function view(id: string) -> image {
+        id == "outliner" ? TablerIcons.list-tree
+            : id == "properties" ? TablerIcons.adjustments
+            : id == "timeline" ? TablerIcons.keyframes
+            : id == "settings" ? TablerIcons.settings
+            : @image-url("")
+    }
+
+    // The icon of an action, by its id.
+    pure public function action(id: string) -> image {
+        id == "new_project" ? TablerIcons.file-plus
+            : id == "open_project" ? TablerIcons.folder-open
+            : id == "save_project" ? TablerIcons.device-floppy
+            : id == "export_orie" ? TablerIcons.file-export
+            : id == "import_image" ? TablerIcons.photo-plus
+            : id == "undo" ? TablerIcons.arrow-back-up
+            : id == "redo" ? TablerIcons.arrow-forward-up
+            : id == "delete_selected" ? TablerIcons.trash
+            : id == "settings" ? TablerIcons.settings
+            : id == "keyboard_shortcuts" ? TablerIcons.keyboard
+            : id == "tool_select" ? TablerIcons.pointer
+            : id == "tool_reshape" ? TablerIcons.vector-triangle
+            : id == "tool_pin_paint" ? TablerIcons.pin
+            : id == "tool_pen" ? TablerIcons.vector-bezier-2
+            : id == "tool_rectangle" ? TablerIcons.rectangle
+            : id == "tool_ellipse" ? TablerIcons.circle
+            : id == "fit_view" ? TablerIcons.arrows-maximize
+            : id == "reset_layout" ? TablerIcons.restore
+            : id == "key_pose" ? TablerIcons.keyframe
+            : id == "toggle_play" ? TablerIcons.player-play
+            : id == "copy_keys" ? TablerIcons.copy
+            : id == "paste_keys" ? TablerIcons.clipboard
+            : id == "duplicate_keys" ? TablerIcons.copy-plus
+            : id == "select_all_keys" ? TablerIcons.select-all
+            : id == "previous_frame" ? TablerIcons.player-skip-back
+            : id == "next_frame" ? TablerIcons.player-skip-forward
+            : id == "nudge_keys_left" ? TablerIcons.arrow-left
+            : id == "nudge_keys_right" ? TablerIcons.arrow-right
+            : @image-url("")
+    }
+}

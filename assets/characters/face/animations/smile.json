@@ -3,6 +3,7 @@
     {
       "children": [
         {
+          "id": "smile-mouth-vertex_offsets-0",
           "offsets": {
             "byte_offset": 2164,
             "component": "f32",
@@ -14,6 +15,7 @@
           "type": "KeyDeform"
         }
       ],
+      "id": "smile-mouth-vertex_offsets",
       "property": "vertex_offsets",
       "target": "mouth",
       "type": "Track"

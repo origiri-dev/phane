@@ -6,3 +6,7 @@ edition.workspace = true
 [dependencies]
 orie-format = { workspace = true }
 glam = { workspace = true }
+laminis-render = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }

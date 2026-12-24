@@ -21,14 +21,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use glam::Vec2;
+use laminis_render::{Image, Verb};
 use serde_json::Value as Json;
 
 use crate::FormatError;
-use crate::model::{Document, Meta, Object, ObjectIndex, TextureImage};
+use crate::dir;
+use crate::model::{Document, Meta, Object, ObjectIndex, VERBS};
 use crate::schema::{FieldValue, JsonContext, Role, Value};
-use crate::types::{Accessor, Character, ComponentType, Kind};
+use crate::types::{Accessor, Character, ComponentType, Kind, Shape};
 
 const BUFFER_ALIGN: usize = 16;
 const BIN_ALIGN: usize = 4;
@@ -235,6 +238,33 @@ impl ProjectNode {
         self.accessors.insert(key, data);
     }
 
+    /// Sets a shape's path; its arrays go into `file`.
+    pub fn set_path(&mut self, file: &str, path: &laminis_render::Path) {
+        let id = |verb: &Verb| VERBS.iter().find(|(v, _)| v == verb).map_or(0, |(_, id)| *id);
+        let verbs: Vec<u8> = path.verbs().iter().map(id).collect();
+        self.set_accessor(
+            Shape::KEY_VERBS,
+            AccessorData {
+                file: file.into(),
+                component: ComponentType::U8,
+                dimensions: 1,
+                count: verbs.len() as u32,
+                bytes: verbs,
+            },
+        );
+        self.set_accessor(Shape::KEY_POINTS, AccessorData::from_vec2(file, path.points()));
+    }
+
+    /// A shape's path in its own space.
+    pub fn get_path(&self) -> Option<laminis_render::Path> {
+        let verbs = self.get_accessor(Shape::KEY_VERBS)?.bytes.iter().map(|&id| {
+            let known = VERBS.iter().find(|(_, of)| *of == id);
+            known.map(|(verb, _)| *verb)
+        });
+        let points = self.get_accessor(Shape::KEY_POINTS)?.as_vec2();
+        laminis_render::Path::from_parts(verbs.collect::<Option<_>>()?, points)
+    }
+
     pub fn get_accessor(&self, key: u32) -> Option<&AccessorData> {
         self.accessors.get(&key)
     }
@@ -292,7 +322,8 @@ pub struct Project {
     /// Unknown top-level fields on `orie.json`, preserved verbatim on save.
     pub manifest_extra: BTreeMap<String, Json>,
     /// Raw texture image bytes keyed by relative path (for example `"textures/robot.png"`).
-    pub textures: BTreeMap<String, Vec<u8>>,
+    /// Shared, so that copies of a project (undo steps) do not copy them.
+    pub textures: BTreeMap<String, Arc<[u8]>>,
 }
 
 impl Project {
@@ -365,7 +396,7 @@ impl Project {
             .get("format")
             .and_then(Json::as_u64)
             .ok_or_else(|| FormatError::Directory("orie.json: missing `format`".into()))?;
-        if format != 1 {
+        if format != u64::from(dir::FORMAT) {
             return Err(FormatError::Directory(format!(
                 "unsupported directory format {format}"
             )));
@@ -485,7 +516,16 @@ impl Project {
     /// Compiles this editable project directly into a validated runtime
     /// [`Document`] without touching disk (for editor preview and `.orie` export).
     pub fn to_document(&self) -> Result<Document, FormatError> {
+        self.to_document_with(&mut DecodedImages::default())
+    }
+
+    /// [`to_document`](Self::to_document) for compiling again and again: takes
+    /// the images that have not changed from `images` and leaves there the ones
+    /// this document uses.
+    pub fn to_document_with(&self, images: &mut DecodedImages) -> Result<Document, FormatError> {
         let mut compiler = Compiler {
+            images: std::mem::take(&mut images.0),
+            used: HashMap::new(),
             project: self,
             document: Document {
                 meta: self.meta.clone(),
@@ -504,11 +544,16 @@ impl Project {
         for file in &self.files {
             compiler.compile_node(&file.root, Some(0))?;
         }
+        images.0 = std::mem::take(&mut compiler.used);
         compiler.resolve()?;
         compiler.document.validate()?;
         Ok(compiler.document)
     }
 }
+
+/// Images as documents hold them, by the texture files they were decoded from.
+#[derive(Debug, Default)]
+pub struct DecodedImages(HashMap<String, (Arc<[u8]>, Arc<Image>)>);
 
 fn join_safe(root: &Path, relative: &str) -> Result<PathBuf, FormatError> {
     if relative.is_empty() {
@@ -552,7 +597,7 @@ fn write_file_bytes(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
 struct ProjectLoader {
     root: PathBuf,
     bin_cache: HashMap<String, Vec<u8>>,
-    textures: BTreeMap<String, Vec<u8>>,
+    textures: BTreeMap<String, Arc<[u8]>>,
 }
 
 struct NodeJsonContext<'a> {
@@ -579,7 +624,7 @@ impl ProjectLoader {
             let path = join_safe(&self.root, relative)?;
             let bytes = std::fs::read(&path)
                 .map_err(|e| FormatError::Image(format!("{}: {e}", path.display())))?;
-            self.textures.insert(relative.to_string(), bytes);
+            self.textures.insert(relative.to_string(), bytes.into());
         }
         Ok(())
     }
@@ -615,6 +660,9 @@ impl ProjectLoader {
             Some(mut kind) => {
                 if !allow_character && matches!(kind, Kind::Character(_)) {
                     return Err(error("a Character cannot be nested".into()));
+                }
+                if id.is_empty() && kind.needs_id() {
+                    return Err(error(format!("a {type_name} needs an `id`")));
                 }
                 let at = if id.is_empty() {
                     format!("a {type_name}")
@@ -1071,7 +1119,7 @@ fn format_manifest(project: &Project) -> Result<String, FormatError> {
     let mut first = true;
 
     w.write_field_head(&mut first, 0, "format");
-    w.out.push('1');
+    w.out.push_str(&dir::FORMAT.to_string());
 
     w.write_field_head(&mut first, 0, "name");
     w.write_string(&project.meta.name);
@@ -1123,6 +1171,9 @@ fn format_node_file(
 }
 
 struct Compiler<'a> {
+    /// Images decoded before, and those this document uses.
+    images: HashMap<String, (Arc<[u8]>, Arc<Image>)>,
+    used: HashMap<String, (Arc<[u8]>, Arc<Image>)>,
     project: &'a Project,
     document: Document,
     ids: HashMap<String, ObjectIndex>,
@@ -1210,14 +1261,22 @@ impl Compiler<'_> {
             let bytes = self.project.textures.get(&texture.source).ok_or_else(|| {
                 FormatError::Image(format!("missing texture data for `{}`", texture.source))
             })?;
-            let image = image::load_from_memory(bytes)
-                .map_err(|e| FormatError::Image(format!("{}: {e}", texture.source)))?
-                .to_rgba8();
-            self.document.textures.push(TextureImage::from_straight_rgba8(
-                image.width(),
-                image.height(),
-                image.as_raw(),
-            ));
+            let space = self.document.blend_space();
+            let decoded = match self.images.get(&texture.source) {
+                Some((from, image)) if Arc::ptr_eq(from, bytes) && image.space() == space => {
+                    Arc::clone(image)
+                }
+                _ => {
+                    let image = image::load_from_memory(bytes)
+                        .map_err(|e| FormatError::Image(format!("{}: {e}", texture.source)))?
+                        .to_rgba8();
+                    let (width, height) = image.dimensions();
+                    Arc::new(Image::new(width, height, image.as_raw(), space))
+                }
+            };
+            self.document.textures.push(Arc::clone(&decoded));
+            let entry = (Arc::clone(bytes), decoded);
+            self.used.insert(texture.source.clone(), entry);
         }
 
         let index = self.document.objects.len() as ObjectIndex;
@@ -1271,7 +1330,7 @@ impl Compiler<'_> {
                 })?
                 .kind
                 .clone();
-            let property = if name == "vertex_offsets" && matches!(target, Kind::Sprite(_)) {
+            let property = if name == "vertex_offsets" && target.moved_points().is_some() {
                 Some(crate::keys::prop::VERTEX_OFFSETS)
             } else {
                 target

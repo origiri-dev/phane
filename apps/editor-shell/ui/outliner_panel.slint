@@ -1,18 +1,10 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { ActionButton, NavigableFrame, ToolBar, ToolBarSeparator, Wash } from "@origiri/widgets.slint";
+import { ActionButton, ToolBar, ToolBarSeparator, TreeNode, TreePlace, TreeStep, TreeView } from "@origiri/widgets.slint";
 
-export struct OutlinerItem {
-    label: string,
-    kind: string,
-    depth: int,
-    hidden: bool,
-    locked: bool,
-}
-
-// The character's component hierarchy as an indented tree list.
+// The character's component hierarchy.
 // It sits on its pane's ground (`PaneGrounds`) and paints none of its own.
 export component OutlinerPanel inherits Rectangle {
-    in property <[OutlinerItem]> items: [];
+    in property <[TreeNode]> nodes: [];
     in property <int> selected-index: -1;
     in property <bool> can-delete: false;
     in property <bool> can-move-up: false;
@@ -29,6 +21,9 @@ export component OutlinerPanel inherits Rectangle {
     callback outdent();
     callback indent();
     callback select-node(int);
+    callback toggle-node(int);
+    callback move-node(from: int, to: int, place: TreePlace);
+    pure callback node-accepts(from: int, to: int, place: TreePlace) -> bool;
 
     VerticalLayout {
         ToolBar {
@@ -113,81 +108,34 @@ export component OutlinerPanel inherits Rectangle {
             }
         }
 
-        list := NavigableFrame {
+        TreeView {
             vertical-stretch: 1;
-            accessible-role: AccessibleRole.list;
-            count: root.items.length;
+            nodes: root.nodes;
             current: root.selected-index;
-            orientation: Orientation.vertical;
-            moved(index) => { root.select-node(index); }
+            reorderable: true;
+            node-selected(row, _id) => { root.select-node(row); }
+            node-toggled(row, _id) => { root.toggle-node(row); }
+            node-moved(from, to, place) => { root.move-node(from, to, place); }
+            accepts(from, to, place) => { root.node-accepts(from, to, place) }
+            // The keys move the selected node, like the buttons above.
+            node-stepped(_row, step) => {
+                if (step == TreeStep.up) {
+                    root.move-up();
+                } else if (step == TreeStep.down) {
+                    root.move-down();
+                } else if (step == TreeStep.outward) {
+                    root.outdent();
+                } else {
+                    root.indent();
+                }
+            }
 
-            if root.items.length == 0: Text {
+            if root.nodes.length == 0: Text {
                 x: Tokens.spacing-large;
                 y: Tokens.spacing-large;
                 text: "No components.";
                 color: Tokens.on(Ground.surface).text-secondary;
                 font-size: Tokens.font-size-normal;
-            }
-
-            Flickable {
-                content-height: rows.preferred-height;
-
-                rows := VerticalLayout {
-                    padding: Tokens.spacing-small;
-                    spacing: 1px; // lint-allow: 1px hairline list item gap
-                    alignment: start;
-
-                    for item[i] in root.items: Wash {
-                        ground: Ground.surface;
-                        selected: i == root.selected-index;
-                        highlighted: touch.has-hover;
-                        accessible-role: list-item;
-                        accessible-label: item.label;
-                        accessible-item-index: i;
-                        accessible-item-count: root.items.length;
-                        accessible-item-selectable: true;
-                        accessible-item-selected: i == root.selected-index;
-                        accessible-action-default => { root.select-node(i); }
-                        height: Tokens.control-height;
-
-                        touch := TouchArea {
-                            mouse-cursor: pointer;
-                            pointer-event(event) => {
-                                if (event.kind == PointerEventKind.down) {
-                                    list.focus-by-pointer();
-                                }
-                            }
-                            clicked => { root.select-node(i); }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: Tokens.spacing-medium + item.depth * Tokens.spacing-large;
-                            padding-right: Tokens.spacing-medium;
-                            spacing: Tokens.spacing-small;
-
-                            Text {
-                                horizontal-stretch: 1;
-                                text: item.label;
-                                color: i == root.selected-index
-                                    ? Tokens.accent
-                                    : (item.hidden
-                                        ? Tokens.on(Ground.surface).text-disabled
-                                        : Tokens.text-primary);
-                                font-size: Tokens.font-size-normal;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Text {
-                                horizontal-stretch: 0;
-                                text: item.kind;
-                                color: Tokens.on(Ground.surface).text-secondary;
-                                font-size: Tokens.font-size-small;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                }
             }
         }
     }

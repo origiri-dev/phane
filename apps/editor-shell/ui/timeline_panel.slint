@@ -1,305 +1,273 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
 import {
     ActionButton,
+    ActionIconButton,
+    DropdownButton,
+    LabeledCheckBox,
     NumberInput,
-    Separator,
-    Slider,
-    ToggleButton,
+    ToggleGroup,
+    ToggleIconButton,
     ToolBar,
     ToolBarSeparator,
 } from "@origiri/widgets.slint";
+import { KeyframeData, KeyframeView } from "@origiri-keyframes/keyframes.slint";
 
-export struct TimelineKey {
-    key-index: int,
-    time: float,
-    fraction: float,
-    selected: bool,
-}
-
-export struct TimelineTrack {
-    track-index: int,
-    label: string,
-    is-deform: bool,
-    keys: [TimelineKey],
-}
-
+// Animations: which one is edited, its playback, and its key frames.
 export component TimelinePanel inherits Rectangle {
+    // The setup pose first, then every animation.
     in property <[string]> animation-names: [];
-    // -1 = Setup Pose, 0..N-1 = animation index
+    // -1 = the setup pose, 0..N-1 = animation index
     in property <int> active-animation: -1;
     in-out property <float> duration: 2.0;
     // 0 = once, 1 = loop, 2 = ping_pong
     in-out property <int> loop-mode: 1;
     in-out property <float> fps: 60.0;
-    in-out property <float> playhead: 0.0;
+    // The playhead and the length, as text.
+    in property <string> time-text: "";
     in property <bool> playing: false;
     in-out property <bool> auto-key: false;
     in-out property <bool> deform-mode: false;
-    in property <[TimelineTrack]> tracks: [];
 
-    in property <bool> has-selected-key: false;
-    in property <string> selected-key-label: "";
-    // 0 = hold, 1 = linear, 2 = bezier
-    in property <int> selected-key-interp: 1;
+    in property <KeyframeData> keyframes;
+    // "sheet" or "curves"
+    in-out property <string> mode-id: "sheet";
+    in property <bool> has-selection: false;
+    // What the selected keys share, empty when they differ:
+    // "hold", "linear" or "bezier", and "auto", "aligned" or "free".
+    in-out property <string> interpolation-id: "";
+    in-out property <string> handles-id: "";
+    // Whether any selected key is a number, and whether they share a value.
+    in property <bool> has-number: false;
+    in property <bool> has-value: false;
+    in-out property <float> value: 0;
 
+    // -1 = Setup Pose
     callback select-animation(int);
     callback create-animation();
     callback toggle-play();
-    callback scrub-playhead(float);
     callback anim-props-changed(float, int, float);
     callback set-auto-key(bool);
     callback set-deform-mode(bool);
     callback key-transform();
     callback key-deform();
     callback reset-deform();
-    callback select-key(int, int);
-    callback set-key-interp(int);
-    callback delete-key();
+
+    callback mode-picked(string);
+    callback interpolation-picked(string);
+    callback handles-picked(string);
+    callback value-edited(float);
+    callback fit();
+
+    // The pointer on the key frames: positions, then Shift, Ctrl, Alt.
+    callback keys-resized(length, length, length);
+    callback keys-pressed(length, length, bool, bool, bool, bool);
+    callback keys-dragged(length, length, bool, bool, bool);
+    callback keys-released();
+    callback keys-double-clicked(length, length);
+    callback keys-wheel(length, length, length, length, bool, bool, bool);
+    callback ruler-pressed(length, bool, bool, bool);
+    callback row-clicked(int, bool, bool);
+    callback row-toggled(int);
+    callback rows-scrolled(length);
+    callback range-changed(float, float);
+
+    property <bool> animating: root.active-animation >= 0;
 
     VerticalLayout {
-        spacing: 0px;
-
-        // Row 1: Animation selector tabs + Create
         ToolBar {
-            ToggleButton {
-                text: "Setup";
-                checked: root.active-animation < 0;
-                toggled => { root.select-animation(-1); }
+            DropdownButton {
+                width: 144px;
+                text: root.animation-names[root.active-animation + 1];
+                options: root.animation-names;
+                picked(index) => { root.select-animation(index - 1); }
             }
 
-            for name[i] in root.animation-names: ToggleButton {
-                text: name;
-                checked: root.active-animation == i;
-                toggled => { root.select-animation(i); }
-            }
-
-            ActionButton {
-                text: "+ Anim";
+            ActionIconButton {
+                icon: TablerIcons.plus;
+                text: "New Animation";
                 clicked => { root.create-animation(); }
             }
-        }
 
-        // Row 2: Playback, Duration/Loop, Keying controls
-        if root.active-animation >= 0: ToolBar {
-            ActionButton {
+            if root.animating: ToolBarSeparator { }
+
+            if root.animating: ActionIconButton {
+                icon: root.playing ? TablerIcons.player-pause : TablerIcons.player-play;
                 text: root.playing ? "Pause" : "Play";
                 clicked => { root.toggle-play(); }
             }
 
-            Text {
-                text: (Math.round(root.playhead * 100) / 100) + "s / " + (Math.round(root.duration * 100) / 100) + "s";
+            if root.animating: Text {
+                width: 104px;
+                text: root.time-text;
                 color: Tokens.text-primary;
                 font-size: Tokens.font-size-small;
+                horizontal-alignment: center;
                 vertical-alignment: center;
-                min-width: 82px;
             }
 
-            NumberInput {
-                width: 96px;
+            if root.animating: NumberInput {
+                width: 80px;
                 minimum: 0;
                 maximum: 300;
                 step: 0.1;
                 decimals: 2;
                 suffix: "s";
+                accessible-label: "Duration";
                 value <=> root.duration;
-                value-changed => {
-                    root.anim-props-changed(root.duration, root.loop-mode, root.fps);
-                }
+                value-changed => { root.anim-props-changed(root.duration, root.loop-mode, root.fps); }
             }
 
-            ActionButton {
-                text: root.loop-mode == 0 ? "Once" : (root.loop-mode == 1 ? "Loop" : "PingPong");
-                clicked => {
-                    root.loop-mode = Math.mod(root.loop-mode + 1, 3);
-                    root.anim-props-changed(root.duration, root.loop-mode, root.fps);
-                }
+            if root.animating: NumberInput {
+                width: 88px;
+                minimum: 1;
+                maximum: 240;
+                step: 1;
+                suffix: "fps";
+                accessible-label: "Frame Rate";
+                value <=> root.fps;
+                value-changed => { root.anim-props-changed(root.duration, root.loop-mode, root.fps); }
             }
 
-            ToolBarSeparator {}
+            if root.animating: DropdownButton {
+                width: 104px;
+                text: root.loop-mode == 0 ? "Once" : root.loop-mode == 1 ? "Loop" : "Ping-Pong";
+                options: ["Once", "Loop", "Ping-Pong"];
+                picked(index) => { root.anim-props-changed(root.duration, index, root.fps); }
+            }
 
-            ToggleButton {
+            if root.animating: ToolBarSeparator { }
+
+            if root.animating: ToggleIconButton {
+                ground: Ground.surface;
+                icon: TablerIcons.player-record;
                 text: "Auto-Key";
                 checked: root.auto-key;
                 toggled(on) => { root.set-auto-key(on); }
             }
 
-            ActionButton {
-                text: "Key Pose";
-                clicked => { root.key-transform(); }
-            }
-
-            ToolBarSeparator {}
-
-            ToggleButton {
-                text: "Deform";
-                checked: root.deform-mode;
-                toggled(on) => { root.set-deform-mode(on); }
-            }
-
-            ActionButton {
-                text: "Key Deform";
-                clicked => { root.key-deform(); }
-            }
-
-            if root.deform-mode: ActionButton {
-                text: "Reset Deform";
-                clicked => { root.reset-deform(); }
-            }
-        }
-
-        // Row 3: Playhead scrub bar + selected key interpolation controls
-        if root.active-animation >= 0: HorizontalLayout {
-            padding-left: Tokens.spacing-medium;
-            padding-right: Tokens.spacing-medium;
-            padding-top: Tokens.spacing-small;
-            padding-bottom: Tokens.spacing-small;
-            spacing: Tokens.spacing-medium;
-
-            Slider {
-                horizontal-stretch: 1;
-                ground: Ground.surface;
-                minimum: 0;
-                maximum: max(0.01, root.duration);
-                value: root.playhead;
-                value-changed(v) => { root.scrub-playhead(v); }
-            }
-
-            if root.has-selected-key: HorizontalLayout {
-                horizontal-stretch: 0;
-                spacing: Tokens.spacing-small;
-
-                Text {
-                    text: root.selected-key-label;
-                    color: Tokens.on(Ground.surface).text-secondary;
-                    font-size: Tokens.font-size-small;
-                    vertical-alignment: center;
-                }
-
-                ToggleButton {
-                    text: "Hold";
-                    checked: root.selected-key-interp == 0;
-                    toggled => { root.set-key-interp(0); }
-                }
-
-                ToggleButton {
-                    text: "Linear";
-                    checked: root.selected-key-interp == 1;
-                    toggled => { root.set-key-interp(1); }
-                }
-
-                ToggleButton {
-                    text: "Ease";
-                    checked: root.selected-key-interp == 2;
-                    toggled => { root.set-key-interp(2); }
-                }
+            if root.animating: VerticalLayout {
+                alignment: center;
 
                 ActionButton {
-                    text: "Del Key";
-                    clicked => { root.delete-key(); }
+                    text: "Key Pose";
+                    clicked => { root.key-transform(); }
+                }
+            }
+
+            if root.animating: ToolBarSeparator { }
+
+            if root.animating: VerticalLayout {
+                alignment: center;
+
+                LabeledCheckBox {
+                    text: "Deform";
+                    checked <=> root.deform-mode;
+                    toggled(on) => { root.set-deform-mode(on); }
                 }
             }
         }
 
-        // Track & keyframe dopesheet
-        if root.active-animation < 0: Rectangle {
-            vertical-stretch: 1;
+        if root.animating: ToolBar {
+            ToggleGroup {
+                items: [{ id: "sheet", label: "Sheet" }, { id: "curves", label: "Curves" }];
+                selected-id <=> root.mode-id;
+                selected(id) => { root.mode-picked(id); }
+            }
 
-            Text {
-                x: Tokens.spacing-large;
-                y: Tokens.spacing-large;
-                text: "Setup Pose — select an animation tab above or click '+ Anim' to animate.";
+            ActionIconButton {
+                icon: TablerIcons.arrows-maximize;
+                text: "Fit";
+                clicked => { root.fit(); }
+            }
+
+            ToolBarSeparator { }
+
+            if !root.has-selection: Text {
+                text: "Drag to select keys, double-click a lane to add one.";
                 color: Tokens.on(Ground.surface).text-secondary;
-                font-size: Tokens.font-size-normal;
+                font-size: Tokens.font-size-small;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.has-selection: ToggleGroup {
+                items: [
+                    { id: "hold", label: "Hold" },
+                    { id: "linear", label: "Linear" },
+                    { id: "bezier", label: "Curve" },
+                ];
+                selected-id <=> root.interpolation-id;
+                selected(id) => { root.interpolation-picked(id); }
+            }
+
+            if root.has-number: ToggleGroup {
+                items: [
+                    { id: "auto", label: "Auto" },
+                    { id: "aligned", label: "Aligned" },
+                    { id: "free", label: "Free" },
+                ];
+                selected-id <=> root.handles-id;
+                selected(id) => { root.handles-picked(id); }
+            }
+
+            if root.has-value: NumberInput {
+                width: 112px;
+                minimum: -4096;
+                maximum: 4096;
+                step: 0.01;
+                decimals: 2;
+                accessible-label: "Key Value";
+                value <=> root.value;
+                value-changed(v) => { root.value-edited(v); }
+            }
+
+            if root.deform-mode: ToolBarSeparator { }
+
+            if root.deform-mode: VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "Key Deform";
+                    clicked => { root.key-deform(); }
+                }
+            }
+
+            if root.deform-mode: VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "Reset Deform";
+                    clicked => { root.reset-deform(); }
+                }
             }
         }
 
-        if root.active-animation >= 0: Flickable {
+        if !root.animating: Text {
             vertical-stretch: 1;
-            content-height: track-list.preferred-height;
+            text: "Setup Pose: pick or create an animation to key it.";
+            color: Tokens.on(Ground.surface).text-secondary;
+            font-size: Tokens.font-size-small;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
 
-            track-list := VerticalLayout {
-                padding: Tokens.spacing-small;
-                spacing: 2px;
-                alignment: start;
-
-                if root.tracks.length == 0: Text {
-                    text: "No tracks yet. Select a node and click 'Key Pose' (K), or enable 'Deform' and drag vertices with the Mesh tool.";
-                    color: Tokens.on(Ground.surface).text-secondary;
-                    font-size: Tokens.font-size-small;
-                }
-
-                for track in root.tracks: Rectangle {
-                    height: 24px;
-                    background: Tokens.on(Ground.surface).hover;
-                    border-radius: 3px;
-
-                    HorizontalLayout {
-                        padding-left: Tokens.spacing-medium;
-                        padding-right: Tokens.spacing-medium;
-                        spacing: Tokens.spacing-medium;
-
-                        Text {
-                            width: 170px;
-                            text: track.label;
-                            color: track.is-deform ? Tokens.accent : Tokens.text-primary;
-                            font-size: Tokens.font-size-small;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-
-                        lane := Rectangle {
-                            horizontal-stretch: 1;
-                            height: 100%;
-                            clip: true;
-
-                            // Center baseline
-                            Separator {
-                                y: parent.height / 2;
-                                width: 100%;
-                            }
-
-                            // Playhead vertical line
-                            Rectangle {
-                                x: (root.duration > 0.001 ? clamp(root.playhead / root.duration, 0.0, 1.0) : 0.0) * (parent.width - 12px) + 6px;
-                                y: 2px;
-                                width: 2px;
-                                height: parent.height - 4px;
-                                background: Tokens.accent;
-                            }
-
-                            // Click empty lane to scrub
-                            TouchArea {
-                                width: 100%;
-                                height: 100%;
-                                pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                                        root.scrub-playhead(clamp((self.mouse-x - 6px) / max(1px, lane.width - 12px), 0.0, 1.0) * root.duration);
-                                    }
-                                }
-                            }
-
-                            // Keyframe diamonds
-                            for key in track.keys: Rectangle {
-                                x: key.fraction * (lane.width - 12px) + 1px;
-                                y: (lane.height - 10px) / 2;
-                                width: 10px;
-                                height: 10px;
-                                border-radius: 2px;
-                                background: key.selected ? Tokens.accent : (track.is-deform ? #4fc3f7 : #e8c468);
-                                border-width: 1px;
-                                border-color: #14141c;
-
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.select-key(track.track-index, key.key-index);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if root.animating: KeyframeView {
+            vertical-stretch: 1;
+            data: root.keyframes;
+            placeholder: "No keys yet. Select a node and press Key Pose, or turn on Deform and drag vertices with the Mesh tool.";
+            resized(w, h) => { root.keys-resized(w, h, self.row-height); }
+            pressed(x, y, middle, m) => { root.keys-pressed(x, y, middle, m.shift, m.control, m.alt); }
+            dragged(x, y, m) => { root.keys-dragged(x, y, m.shift, m.control, m.alt); }
+            released => { root.keys-released(); }
+            double-clicked(x, y) => { root.keys-double-clicked(x, y); }
+            wheel(x, y, dx, dy, m) => { root.keys-wheel(x, y, dx, dy, m.shift, m.control, m.alt); }
+            ruler-pressed(x, m) => { root.ruler-pressed(x, m.shift, m.control, m.alt); }
+            row-clicked(row, m) => { root.row-clicked(row, m.shift, m.control); }
+            row-toggled(row) => { root.row-toggled(row); }
+            rows-scrolled(dy) => { root.rows-scrolled(dy); }
+            range-changed(start, end) => { root.range-changed(start, end); }
         }
     }
 }

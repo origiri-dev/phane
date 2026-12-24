@@ -1,7 +1,7 @@
 //! `orie-viewer`: plays an orie character in a window.
 //!
 //! `orie-viewer <character directory | file.orie>` shows the character drawn
-//! by `orie-render-wgpu`, a control for each of its inputs (built from the
+//! by `laminis-render-wgpu`, a control for each of its inputs (built from the
 //! file's contract), the events it reports, and lets the character be dragged
 //! around so its soft bodies feel the motion.
 
@@ -13,7 +13,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use glam::{Affine2, Vec2};
-use orie_render_wgpu::{CharacterGpu, FileGpu, Renderer};
+use laminis_render::{PixelFormat, Precision, Samples};
+use laminis_render_wgpu::Renderer;
 use orie_runtime::{File, InputKind, orie_format};
 use origiri_viewport::ViewportBridge;
 use slint::{ComponentHandle, Model, SharedString, VecModel};
@@ -40,8 +41,6 @@ const EVENT_LOG: usize = 12;
 
 struct Gpu {
     renderer: Renderer,
-    file: FileGpu,
-    character: CharacterGpu,
     bridge: ViewportBridge,
 }
 
@@ -199,15 +198,11 @@ fn main() -> Result<()> {
         };
         match state {
             slint::RenderingState::RenderingSetup => {
-                let renderer =
-                    Renderer::new(device, slint::wgpu_30::wgpu::TextureFormat::Rgba8Unorm);
-                let file_gpu = FileGpu::new(&renderer, device, queue, &file_for_render);
-                let character_gpu = CharacterGpu::new(&renderer, device, &file_gpu);
+                let format = PixelFormat::new(file_for_render.blend_space(), Precision::U8);
+                let renderer = Renderer::new(device, queue, format, Samples::X4);
                 let canvas = file_for_render.canvas() * SUPERSAMPLE;
                 *gpu.borrow_mut() = Some(Gpu {
                     renderer,
-                    file: file_gpu,
-                    character: character_gpu,
                     bridge: ViewportBridge::new(canvas.x as u32, canvas.y as u32),
                 });
             }
@@ -219,6 +214,7 @@ fn main() -> Result<()> {
                 let dt = last.elapsed().as_secs_f32();
                 last = Instant::now();
                 let mut character = character.borrow_mut();
+                character.set_scale(SUPERSAMPLE);
                 character.advance(dt);
                 for event in character.drain_events() {
                     events.insert(0, format!("{} {}", event.name, event.payload).trim().into());
@@ -227,22 +223,13 @@ fn main() -> Result<()> {
                     }
                 }
 
-                let size = (g.bridge.width(), g.bridge.height());
+                let size = [g.bridge.width(), g.bridge.height()];
                 let frame = g.bridge.begin_frame(device);
                 let view = frame.view();
                 let mut encoder = device.create_command_encoder(&Default::default());
-                g.character.render(
-                    &g.renderer,
-                    &g.file,
-                    device,
-                    queue,
-                    &mut encoder,
-                    &view,
-                    size,
-                    Affine2::from_scale(Vec2::splat(SUPERSAMPLE)),
-                    &character.draw_list(),
-                    true,
-                );
+                let items = character.items(Affine2::from_scale(Vec2::splat(SUPERSAMPLE)));
+                g.renderer
+                    .render_to_screen(&mut encoder, &view, size, [0.0; 4], &items);
                 if let Ok(Some(image)) = frame.submit(encoder, queue) {
                     ui.set_character(image);
                 }

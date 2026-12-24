@@ -12,11 +12,14 @@
 #![recursion_limit = "256"]
 
 mod face;
+mod keys;
 
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde_json::json;
+
+use keys::{EASE, float_track};
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -114,7 +117,7 @@ fn make_sample(out: &Path, image: &Path) -> Result<()> {
     write_json(
         &out.join("orie.json"),
         &json!({
-            "format": 1,
+            "format": orie_format::dir::FORMAT,
             "name": "Robot",
             "author": "Kenney (kenney.nl), rigged by orie make-sample",
             "license": "CC0-1.0",
@@ -145,23 +148,21 @@ fn make_sample(out: &Path, image: &Path) -> Result<()> {
             ]
         }),
     )?;
-    let key = |time: f32, value: f32, ease: bool| {
-        if ease {
-            json!({ "type": "KeyFloat", "time": time, "value": value, "interpolation": "bezier",
-                    "bezier_x1": 0.42, "bezier_y1": 0.0, "bezier_x2": 0.58, "bezier_y2": 1.0 })
-        } else {
-            json!({ "type": "KeyFloat", "time": time, "value": value })
-        }
+    let breath = |property: &str, peak: f32| {
+        float_track(
+            &format!("breath-body-{property}"),
+            "body",
+            property,
+            &[(0.0, 1.0, Some(EASE)), (1.6, peak, Some(EASE)), (3.2, 1.0, None)],
+        )
     };
     write_json(
         &out.join("animations/breath.json"),
         &json!({
             "type": "Animation", "id": "breath", "name": "breath", "duration": 3.2, "loop": "loop",
             "children": [
-                { "type": "Track", "target": "body", "property": "scale_y",
-                  "children": [key(0.0, 1.0, true), key(1.6, 1.03, true), key(3.2, 1.0, false)] },
-                { "type": "Track", "target": "body", "property": "scale_x",
-                  "children": [key(0.0, 1.0, true), key(1.6, 0.99, true), key(3.2, 1.0, false)] }
+                breath("scale_y", 1.03),
+                breath("scale_x", 0.99)
             ]
         }),
     )?;

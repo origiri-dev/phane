@@ -13,7 +13,9 @@ origiri = { workspace = true }
 origiri-appearance = { workspace = true }
 origiri-icons = { workspace = true }
 origiri-keyboard = { workspace = true }
+origiri-keyframes = { workspace = true }
 origiri-panes = { workspace = true }
+origiri-settings = { workspace = true }
 origiri-shortcuts-view = { workspace = true }
 origiri-theme = { workspace = true }
 slint = { workspace = true }

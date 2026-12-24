@@ -3,31 +3,38 @@
     {
       "children": [
         {
-          "bezier_x1": 0.42,
-          "bezier_x2": 0.58,
-          "bezier_y1": 0.0,
-          "bezier_y2": 1.0,
+          "handles": "free",
+          "id": "breath-torso-scale_y-0",
           "interpolation": "bezier",
+          "out_time": 0.6299999952316284,
+          "out_value": 0.0,
           "time": 0.0,
           "type": "KeyFloat",
           "value": 1.0
         },
         {
-          "bezier_x1": 0.42,
-          "bezier_x2": 0.58,
-          "bezier_y1": 0.0,
-          "bezier_y2": 1.0,
+          "handles": "free",
+          "id": "breath-torso-scale_y-1",
+          "in_time": -0.6299999952316284,
+          "in_value": 0.0,
           "interpolation": "bezier",
+          "out_time": 0.6299999952316284,
+          "out_value": -0.0,
           "time": 1.5,
           "type": "KeyFloat",
           "value": 1.0299999713897705
         },
         {
+          "handles": "free",
+          "id": "breath-torso-scale_y-2",
+          "in_time": -0.6299999952316284,
+          "in_value": -0.0,
           "time": 3.0,
           "type": "KeyFloat",
           "value": 1.0
         }
       ],
+      "id": "breath-torso-scale_y",
       "property": "scale_y",
       "target": "torso",
       "type": "Track"

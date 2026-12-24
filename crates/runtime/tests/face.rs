@@ -14,14 +14,10 @@ fn face() -> Arc<File> {
 
 /// The center of a sprite's vertices and its size.
 fn sprite(character: &Character, name: &str) -> (Vec2, Vec2) {
-    let list = character.draw_list();
-    let item = list
-        .items
-        .iter()
-        .find(|i| list.file.sprites()[i.sprite].name == name)
-        .expect("sprite exists");
-    let (min, max) = item
-        .positions
+    let sprites = character.file().sprites();
+    let index = sprites.iter().position(|s| s.name == name);
+    let positions = character.positions(index.expect("sprite exists"));
+    let (min, max) = positions
         .iter()
         .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| {
             (lo.min(*p), hi.max(*p))
@@ -166,13 +162,10 @@ fn gaze_follows_the_look_inputs() {
 
 /// A sprite's vertex positions.
 fn vertices(character: &Character, name: &str) -> Vec<Vec2> {
-    let list = character.draw_list();
-    let item = list
-        .items
-        .iter()
-        .find(|i| list.file.sprites()[i.sprite].name == name)
-        .expect("sprite exists");
-    item.positions.to_vec()
+    let sprites = character.file().sprites();
+    let index = sprites.iter().position(|s| s.name == name);
+    let positions = character.positions(index.expect("sprite exists"));
+    positions.to_vec()
 }
 
 #[test]

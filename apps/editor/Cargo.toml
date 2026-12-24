@@ -11,19 +11,27 @@ path = "src/main.rs"
 [dependencies]
 orie-editor-shell = { workspace = true }
 orie-format = { workspace = true }
-orie-render-wgpu = { workspace = true }
 orie-runtime = { workspace = true }
 orie-shell-state = { workspace = true }
 # ---
 anyhow = { workspace = true }
-bytemuck = { workspace = true }
+laminis-render = { workspace = true }
+laminis-render-wgpu = { workspace = true }
 glam = { workspace = true }
 image = { workspace = true }
 mimalloc = { workspace = true }
 origiri-appearance = { workspace = true }
 origiri-keyboard = { workspace = true }
+origiri-keyframes = { workspace = true }
+origiri-settings = { workspace = true }
 origiri-shortcuts = { workspace = true }
+origiri-theme = { workspace = true }
+origiri-timeline = { workspace = true }
 origiri-viewport = { workspace = true }
 rfd = { workspace = true }
 slint = { workspace = true }
 wgpu = { workspace = true }
+
+[dev-dependencies]
+# The panel is driven without a display server in tests.
+slint = { workspace = true, features = ["renderer-software"] }

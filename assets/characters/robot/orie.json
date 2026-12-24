@@ -4,7 +4,7 @@
     "animations/breath.json",
     "state-machines/main.json"
   ],
-  "format": 1,
+  "format": 2,
   "license": "CC0-1.0",
   "name": "Robot",
   "rig": "rig.json"

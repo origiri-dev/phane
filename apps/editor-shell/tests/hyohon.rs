@@ -84,7 +84,21 @@ fn shell_specimens() {
                 .axis(Scale::of([1.0, 1.5])),
         )
         .probes(Interaction::all())
-        .observe_all(observe::Standard::default())
+        .observe_all(observe::Standard {
+            accessibility: observe::Accessibility::default().pointer_only([
+                // Positions in time and on the canvas: the playhead and the
+                // selected keys move with the arrow keys instead.
+                "TimeRuler::ruler-touch",
+                "KeyframeView::lanes-touch",
+                // Scrolling and zooming.
+                "KeyframeView::headers-touch",
+                "TimeRangeBar::range-touch",
+                // The header itself has the role and the actions.
+                "TrackHeader::header-touch",
+                "TrackHeader::fold-touch",
+            ]),
+            ..observe::Standard::default()
+        })
         .golden(
             "apps/editor-shell/tests/specimens",
             env!("CARGO_TARGET_TMPDIR"),

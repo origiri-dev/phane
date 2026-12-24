@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use glam::Vec2;
+use glam::{Affine2, Vec2};
 use orie_runtime::{Character, File, orie_format};
 
 fn robot() -> Arc<File> {
@@ -15,17 +15,15 @@ fn robot() -> Arc<File> {
 
 /// The top-center vertex of the sample's 6x8 grid (row 0, column 3).
 fn top(character: &Character) -> Vec2 {
-    character.draw_list().items[0].positions[3]
+    character.positions(0)[3]
 }
 
 #[test]
 fn draws_one_textured_sprite() {
     let file = robot();
     let character = file.instantiate();
-    let list = character.draw_list();
-    assert_eq!(list.items.len(), 1);
-    let sprite = &file.sprites()[list.items[0].sprite];
-    assert_eq!(sprite.uvs.len(), list.items[0].positions.len());
+    assert_eq!(character.items(Affine2::IDENTITY).len(), 1);
+    assert_eq!(character.positions(0).len(), 7 * 9);
     assert_eq!(file.textures().len(), 1);
 }
 

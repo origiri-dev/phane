@@ -204,7 +204,7 @@ fn build_character_from_scratch_save_and_export() {
     .unwrap();
     project
         .textures
-        .insert("textures/quad.png".into(), png_bytes);
+        .insert("textures/quad.png".into(), png_bytes.into());
 
     let tex_id = project.generate_id("tex");
     let tex_node = ProjectNode::new(
@@ -268,29 +268,25 @@ fn build_character_from_scratch_save_and_export() {
     project.rig.children.push(root_node);
 
     // Split animation file.
-    let mut track = ProjectNode::new("", "", Kind::Track(Track::default()));
+    let mut track = ProjectNode::new("idle-part-rotation", "", Kind::Track(Track::default()));
     track.set_ref(Track::KEY_TARGET, "part");
     track.set_property_name(Track::KEY_PROPERTY, "rotation");
     track.children.push(ProjectNode::new(
-        "",
+        "idle-part-rotation-0",
         "",
         Kind::KeyFloat(KeyFloat {
-            key: KeyFrame {
-                time: 0.0,
-                ..KeyFrame::default()
-            },
+            key: KeyFrame { time: 0.0 },
             value: 0.0,
+            ..KeyFloat::default()
         }),
     ));
     track.children.push(ProjectNode::new(
-        "",
+        "idle-part-rotation-1",
         "",
         Kind::KeyFloat(KeyFloat {
-            key: KeyFrame {
-                time: 1.0,
-                ..KeyFrame::default()
-            },
+            key: KeyFrame { time: 1.0 },
             value: 0.25,
+            ..KeyFloat::default()
         }),
     ));
     let mut anim = ProjectNode::new(

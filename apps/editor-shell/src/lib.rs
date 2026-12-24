@@ -1,5 +1,6 @@
 //! Slint UI shell component and bindings for Orie editor.
 
+pub mod keyframes;
 pub mod theme;
 
 use std::cell::RefCell;
@@ -66,27 +67,37 @@ pub fn relayout_panes(state: &Rc<RefCell<PaneState>>, app: &MainWindow) {
 }
 
 /// The views a pane's picker offers (switch to, or add as a tab).
-pub fn picker_menu_entries(registry: &ViewRegistry) -> Vec<MenuEntry> {
+pub fn picker_menu_entries(registry: &ViewRegistry, icons: &MenuIcons) -> Vec<MenuEntry> {
     registry
         .switchable_views()
-        .map(|view| MenuEntry {
-            id: view.id.as_str().into(),
-            label: view.title.as_str().into(),
-            enabled: true,
-            ..MenuEntry::default()
+        .map(|view| {
+            let icon = icons.invoke_view(view.id.as_str().into());
+            MenuEntry {
+                id: view.id.as_str().into(),
+                label: view.title.as_str().into(),
+                has_icon: icon.size().width > 0,
+                icon,
+                enabled: true,
+                ..MenuEntry::default()
+            }
         })
         .collect()
 }
 
 /// The menu bar: every action under its category, with the first binding
 /// it currently has as its shortcut badge. An entry's id is the action id.
-pub fn main_menus(keymap: &Keymap) -> Vec<MenuBarMenu> {
+/// Whether the preview is on is told by `check_preview`.
+pub fn main_menus(keymap: &Keymap, icons: &MenuIcons) -> Vec<MenuBarMenu> {
     let mut menus: Vec<(&'static str, Vec<MenuEntry>)> = Vec::new();
     for action in OrieAction::ALL {
+        let icon = icons.invoke_action(action.id().into());
         let entry = MenuEntry {
+            has_icon: icon.size().width > 0,
+            icon,
             id: action.id().into(),
             label: action.label().into(),
             enabled: true,
+            kind: if action == OrieAction::TogglePreview { MenuItemKind::Toggle } else { MenuItemKind::Action },
             shortcut: ModelRc::new(VecModel::from(
                 keymap
                     .binding_tokens(action)
@@ -110,4 +121,49 @@ pub fn main_menus(keymap: &Keymap) -> Vec<MenuBarMenu> {
             ..MenuBarMenu::default()
         })
         .collect()
+}
+
+/// Checks the menu bar's preview entry while the editor shows the preview.
+pub fn check_preview(app: &MainWindow) {
+    let on = app.get_preview_mode();
+    for menu in app.get_main_menus().iter() {
+        for (row, entry) in menu.items.iter().enumerate() {
+            if entry.id == OrieAction::TogglePreview.id() && entry.checked != on {
+                menu.items.set_row_data(row, MenuEntry { checked: on, ..entry });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, WindowAdapter};
+
+    use super::*;
+
+    struct Headless;
+
+    impl Platform for Headless {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+        }
+    }
+
+    #[test]
+    fn the_preview_entry_follows_the_mode() {
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let app = MainWindow::new().unwrap();
+        let menus = main_menus(&Keymap::default(), &app.global::<MenuIcons>());
+        app.set_main_menus(ModelRc::new(VecModel::from(menus)));
+        let checked = || {
+            let menus = app.get_main_menus();
+            menus.iter().flat_map(|m| m.items.iter().collect::<Vec<_>>()).filter(|e| e.checked).map(|e| e.label.to_string()).collect::<Vec<_>>()
+        };
+        for (mode, expected) in [("edit", vec![]), ("preview", vec!["Preview"]), ("edit", vec![])] {
+            app.set_mode(mode.into());
+            check_preview(&app);
+            assert_eq!(checked(), expected, "{mode}");
+        }
+    }
 }

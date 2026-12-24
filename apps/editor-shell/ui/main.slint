@@ -1,6 +1,9 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
+    AdaptiveToggleGroup,
+    BarStart,
+    HeaderBar,
     MenuBar,
     MenuBarMenu,
     MenuEntry,
@@ -8,14 +11,30 @@ import {
     PaneGrounds,
     PaneHost,
     StatusBar,
-    ToggleButton,
+    ToggleGroup,
+    ToggleItem,
     ToolBar,
     ToolBarSeparator,
+    TreeNode,
+    TreePlace,
 } from "@origiri/widgets.slint";
-import { OutlinerItem, OutlinerPanel } from "outliner_panel.slint";
-import { InputRow, PropertiesPanel } from "properties_panel.slint";
-import { TimelineKey, TimelinePanel, TimelineTrack } from "timeline_panel.slint";
-import { ShortcutDialog } from "shortcut_dialog.slint";
+import { MenuIcons } from "menu_icons.slint";
+import { OutlinerPanel } from "outliner_panel.slint";
+import { HexColor, InputRow, PropertiesPanel, ShapeLook } from "properties_panel.slint";
+import { TimelinePanel } from "timeline_panel.slint";
+import {
+    KeyframeCurve,
+    KeyframeData,
+    KeyframeHandle,
+    KeyframeKey,
+    KeyframeRow,
+    KeyframeShape,
+    KeyframeValueTick,
+    TimeTick,
+} from "@origiri-keyframes/keyframes.slint";
+import { AppSettings, SettingsPanel } from "settings_panel.slint";
+import { LookOption, SettingsColor, SettingsSearch } from "@origiri-settings/settings.slint";
+import { Shortcuts } from "shortcut_settings.slint";
 import { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
 import {
     ShortcutActionItem,
@@ -26,8 +45,16 @@ import {
     ShortcutKeyGroupItem,
 } from "@origiri-shortcuts/shortcuts_view.slint";
 
-export { PaneCell, OutlinerItem, InputRow, TimelineKey, TimelineTrack, Tokens, MenuBarMenu, MenuEntry }
+export { AppSettings, LookOption, MenuIcons, PaneCell, SettingsColor, SettingsSearch, Shortcuts, ToggleItem, TreeNode, TreePlace, InputRow, HexColor, ShapeLook, Tokens, MenuBarMenu, MenuEntry }
 export {
+    KeyframeCurve,
+    KeyframeData,
+    KeyframeHandle,
+    KeyframeKey,
+    KeyframeRow,
+    KeyframeShape,
+    KeyframeValueTick,
+    TimeTick,
     KeyboardKey,
     ShortcutActionItem,
     ShortcutBindingItem,
@@ -48,9 +75,14 @@ export component MainWindow inherits Window {
 
     // Viewport image, mode & tool
     in-out property <image> viewport-image;
-    in-out property <bool> preview-mode: false;
-    // 0 = Select, 1 = Mesh, 2 = PinPaint
-    in-out property <int> edit-tool: 0;
+    in-out property <string> mode: "edit"; // "edit" | "preview"
+    out property <bool> preview-mode: root.mode == "preview";
+    in property <[ToggleItem]> tools;
+    // The id of one of the tools.
+    in-out property <string> edit-tool: "select";
+    // What of a mesh is reshaped: "point", "edge" or "face".
+    in-out property <string> reshape-element: "point";
+    in property <bool> reshapes-mesh: false;
     in-out property <float> pin-brush-radius: 32.0;
     in-out property <float> pin-brush-value: 1.0;
     in-out property <bool> can-undo: false;
@@ -64,7 +96,7 @@ export component MainWindow inherits Window {
     in property <string> status-right: "100%";
 
     // Outliner & Selection
-    in-out property <[OutlinerItem]> outliner-items: [];
+    in-out property <[TreeNode]> outliner-nodes: [];
     in-out property <int> selected-node-index: -1;
     in-out property <bool> can-delete-selected: false;
     in-out property <bool> can-move-up: false;
@@ -95,10 +127,14 @@ export component MainWindow inherits Window {
 
     in-out property <bool> has-sprite: false;
     in-out property <float> draw-order: 0.0;
+    in property <bool> is-drawn: false;
+    in property <bool> has-shape: false;
+    in-out property <ShapeLook> shape-look;
+    in property <[string]> blend-modes;
     in-out property <int> blend-mode: 0;
     in-out property <int> sprite-vertex-count: 0;
     in-out property <bool> sprite-has-soft-body: false;
-    in-out property <bool> sprite-has-skin: false;
+    in-out property <bool> has-skin: false;
 
     in-out property <bool> has-bone: false;
     in-out property <float> bone-length: 60.0;
@@ -139,7 +175,7 @@ export component MainWindow inherits Window {
     in-out property <bool> has-state-machine: false;
 
     in-out property <bool> has-layer: false;
-    in-out property <int> layer-blend: 0;
+    in-out property <string> layer-blend: "override";
     in-out property <float> layer-weight: 1.0;
     in-out property <string> layer-entry-label: "";
 
@@ -182,7 +218,7 @@ export component MainWindow inherits Window {
     in-out property <float> cond-value: 0.0;
 
     in-out property <bool> has-hit-area: false;
-    in-out property <int> hit-shape: 0;
+    in-out property <string> hit-shape: "polygon";
     in-out property <string> hit-mesh-label: "";
 
     in-out property <bool> has-listener: false;
@@ -217,47 +253,23 @@ export component MainWindow inherits Window {
     in-out property <float> timeline-duration: 2.0;
     in-out property <int> timeline-loop-mode: 1;
     in-out property <float> timeline-fps: 60.0;
-    in-out property <float> timeline-playhead: 0.0;
+    in-out property <string> timeline-time-text: "";
     in-out property <bool> timeline-playing: false;
     in-out property <bool> timeline-auto-key: false;
     in-out property <bool> timeline-deform-mode: false;
-    in-out property <[TimelineTrack]> timeline-tracks: [];
-    in-out property <bool> timeline-has-selected-key: false;
-    in-out property <string> timeline-selected-key-label: "";
-    in-out property <int> timeline-selected-key-interp: 1;
+    in-out property <KeyframeData> timeline-keyframes;
+    in-out property <string> timeline-mode-id: "sheet";
+    in-out property <bool> timeline-has-selection: false;
+    in-out property <string> timeline-interpolation-id: "";
+    in-out property <string> timeline-handles-id: "";
+    in-out property <bool> timeline-has-number: false;
+    in-out property <bool> timeline-has-value: false;
+    in-out property <float> timeline-value: 0;
 
     // Pane Layout System
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <[MenuEntry]> pane-picker-items: [];
     in-out property <[MenuBarMenu]> main-menus: [];
-    in-out property <bool> shortcuts-open: false;
-    in-out property <[ShortcutActionItem]> shortcut-action-items: [];
-    in-out property <[ShortcutCategoryGroup]> shortcut-category-groups: [];
-    in-out property <[ShortcutKeyGroupItem]> shortcut-key-groups: [];
-    in-out property <[ShortcutCategoryOption]> shortcut-category-options: [];
-    in-out property <[KeyboardKey]> shortcut-keyboard-keys: [];
-    in-out property <float> shortcut-keyboard-width-u: 15.0;
-    in-out property <float> shortcut-keyboard-height-u: 5.0;
-    in-out property <ShortcutConflictInfo> shortcut-pending-conflict;
-    in-out property <string> capturing-action-id: "";
-    in-out property <string> capturing-action-label: "";
-    in-out property <int> shortcut-editing-binding-index: -1;
-    in-out property <int> shortcut-active-filter-count: 0;
-    in-out property <[string]> shortcut-preset-names: [];
-    in-out property <string> shortcut-active-preset-name: "";
-    in-out property <bool> shortcut-active-preset-is-custom: false;
-    in-out property <string> shortcut-view-mode: "actions";
-    in-out property <string> shortcut-search-text: "";
-    in-out property <[string]> shortcut-search-key-tokens: [];
-    in-out property <string> shortcut-selected-action-id: "";
-    in-out property <ShortcutActionItem> shortcut-selected-action;
-    in-out property <bool> shortcut-filter-modified: false;
-    in-out property <bool> shortcut-filter-conflicts: false;
-    in-out property <bool> shortcut-filter-unbound: false;
-    in-out property <bool> shortcut-mod-ctrl: false;
-    in-out property <bool> shortcut-mod-shift: false;
-    in-out property <bool> shortcut-mod-alt: false;
-    in-out property <string> shortcut-capture-trigger-mode: "press";
     in-out property <int> maximized-leaf-id: -1;
 
     // Pane Callbacks
@@ -284,8 +296,10 @@ export component MainWindow inherits Window {
     callback export-orie();
     callback undo();
     callback redo();
-    callback toggle-preview-mode();
-    callback select-edit-tool(int);
+    callback select-mode(string);
+    callback select-edit-tool(string);
+    callback select-reshape-element(string);
+    callback shape-look-changed(ShapeLook);
     callback pin-brush-changed(float, float);
     callback fit-view();
 
@@ -299,11 +313,15 @@ export component MainWindow inherits Window {
     callback outdent-node();
     callback indent-node();
     callback select-node(int);
+    // Rows of the outliner: fold one, and drop one on another.
+    callback toggle-node(int);
+    callback move-node(from: int, to: int, place: TreePlace);
+    pure callback node-accepts(from: int, to: int, place: TreePlace) -> bool;
     callback name-changed(string);
     callback flags-changed(bool, bool);
     callback canvas-changed(float, float, float, float);
     callback transform-changed(float, float, float, float, float, float);
-    callback sprite-props-changed(int, int);
+    callback draw-props-changed(int, int);
     callback subdivide-sprite(int, int);
     callback add-soft-body();
     callback auto-bind-skin();
@@ -318,13 +336,13 @@ export component MainWindow inherits Window {
     callback input-number-changed(float, float, float);
     callback input-bool-changed(bool);
     callback event-payload-changed(string);
-    callback layer-changed(int, float);
+    callback layer-changed(string, float);
     callback anim-state-speed-changed(float);
     callback blend-point1d-changed(float);
     callback blend-point2d-changed(float, float);
     callback transition-changed(float, float, float, float);
     callback condition-changed(int, float);
-    callback hit-shape-changed(int);
+    callback hit-shape-changed(string);
     callback listener-event-changed(int);
     callback set-input-value-changed(float);
     callback pointer-follow-changed(float, float, float, int);
@@ -339,65 +357,45 @@ export component MainWindow inherits Window {
     callback timeline-select-animation(int);
     callback timeline-create-animation();
     callback timeline-toggle-play();
-    callback timeline-scrub-playhead(float);
     callback timeline-anim-props-changed(float, int, float);
     callback timeline-set-auto-key(bool);
     callback timeline-set-deform-mode(bool);
     callback timeline-key-transform();
     callback timeline-key-deform();
     callback timeline-reset-deform();
-    callback timeline-select-key(int, int);
-    callback timeline-set-key-interp(int);
-    callback timeline-delete-key();
+    callback timeline-mode-picked(string);
+    callback timeline-interpolation-picked(string);
+    callback timeline-handles-picked(string);
+    callback timeline-value-edited(float);
+    callback timeline-fit();
+    callback timeline-keys-resized(length, length, length);
+    callback timeline-keys-pressed(length, length, bool, bool, bool, bool);
+    callback timeline-keys-dragged(length, length, bool, bool, bool);
+    callback timeline-keys-released();
+    callback timeline-keys-double-clicked(length, length);
+    callback timeline-keys-wheel(length, length, length, length, bool, bool, bool);
+    callback timeline-ruler-pressed(length, bool, bool, bool);
+    callback timeline-row-clicked(int, bool, bool);
+    callback timeline-row-toggled(int);
+    callback timeline-rows-scrolled(length);
+    callback timeline-range-changed(float, float);
 
     // Viewport interaction callbacks
-    // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move, 5 = exit
-    callback viewport-mouse-event(int, length, length, bool);
+    // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move, 5 = exit,
+    // 6 = double click; then the position, Shift and Alt.
+    callback viewport-mouse-event(int, length, length, bool, bool);
     callback viewport-wheel-event(length, length, float);
     callback shortcut-key(string, bool, bool, bool, bool) -> bool;
     callback menu-triggered(string, string);
     callback pane-picker-picked(string, int, string);
-    callback shortcut-search-text-changed(string);
-    callback shortcut-category-toggled(string);
-    callback shortcut-status-filters-changed(bool, bool, bool);
-    callback shortcut-clear-filters();
-    callback shortcut-toggle-category-section(string);
-    callback shortcut-select-action(string);
-    callback shortcut-edit-binding(string, int);
-    callback shortcut-update-binding-trigger(string, int, string);
-    callback shortcut-search-key-recorded(string, bool, bool, bool, bool);
-    callback shortcut-search-key-cleared();
-    callback shortcut-keyboard-modifiers-changed(bool, bool, bool);
-    callback shortcut-keyboard-key-clicked(string);
-    callback shortcut-capture-modifiers-changed(bool, bool, bool, bool);
-    callback shortcut-capture-started(string);
-    callback shortcut-capture-cancelled();
-    callback shortcut-key-captured(string, int, string, bool, bool, bool, bool, string);
-    callback shortcut-remove-binding(string, int);
-    callback shortcut-reset-action(string);
-    callback shortcut-reset-defaults();
-    callback shortcut-preset-selected(int);
-    callback shortcut-create-preset(string);
-    callback shortcut-delete-preset();
-    callback shortcut-resolve-conflict(string);
 
     forward-focus: main-focus;
 
     main-focus := FocusScope {
-        capture-key-pressed(event) => {
-            if (root.shortcuts-open) {
-                return reject;
-            }
-            if (event.modifiers.control) {
-                if (root.shortcut-key(event.text, true, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)) {
-                    return accept;
-                }
-            }
-            return reject;
-        }
-
+        // Keys the focused control does not take itself: a text field keeps
+        // its own Ctrl+C, Ctrl+Z and Delete.
         key-pressed(event) => {
-            if (!root.shortcuts-open && root.shortcut-key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)) {
+            if (Shortcuts.capturing-action-id == "" && root.shortcut-key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)) {
                 return accept;
             }
             return reject;
@@ -407,21 +405,18 @@ export component MainWindow inherits Window {
             spacing: 0px;
 
             // Menu bar: every command, with its current shortcut.
-            Rectangle {
-                height: Tokens.control-height;
+            HeaderBar {
                 z: 100;
-                background: Tokens.layer;
 
-                MenuBar {
-                    x: Tokens.spacing-small;
-                    width: parent.width - Tokens.spacing-small * 2;
-                    height: parent.height;
-                    owner: "main-menu";
-                    container-right: parent.width;
-                    menus: root.main-menus;
-                    triggered(menu, item) => {
-                        root.menu-triggered(menu, item);
-                        main-focus.focus();
+                BarStart {
+                    MenuBar {
+                        owner: "main-menu";
+                        container-right: root.width;
+                        menus: root.main-menus;
+                        triggered(menu, item) => {
+                            root.menu-triggered(menu, item);
+                            main-focus.focus();
+                        }
                     }
                 }
             }
@@ -460,28 +455,31 @@ export component MainWindow inherits Window {
 
                 ToolBarSeparator {}
 
-                ToggleButton {
-                    text: root.preview-mode ? "Preview" : "Edit";
-                    checked: root.preview-mode;
-                    toggled => { root.toggle-preview-mode(); }
+                VerticalLayout {
+                    alignment: center;
+
+                    ToggleGroup {
+                        min-width: self.preferred-width;
+                        items: [{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }];
+                        selected-id <=> root.mode;
+                        selected(id) => { root.select-mode(id); }
+                    }
                 }
 
-                if !root.preview-mode: ToggleButton {
-                    text: "Select";
-                    checked: root.edit-tool == 0;
-                    toggled => { root.select-edit-tool(0); }
+                if !root.preview-mode: AdaptiveToggleGroup {
+                    items: root.tools;
+                    selected-id <=> root.edit-tool;
+                    selected(id) => { root.select-edit-tool(id); }
                 }
 
-                if !root.preview-mode: ToggleButton {
-                    text: "Mesh";
-                    checked: root.edit-tool == 1;
-                    toggled => { root.select-edit-tool(1); }
-                }
-
-                if !root.preview-mode: ToggleButton {
-                    text: "Pin Paint";
-                    checked: root.edit-tool == 2;
-                    toggled => { root.select-edit-tool(2); }
+                if !root.preview-mode && root.edit-tool == "reshape" && root.reshapes-mesh: AdaptiveToggleGroup {
+                    items: [
+                        { id: "point", label: "Points" },
+                        { id: "edge", label: "Edges" },
+                        { id: "face", label: "Faces" },
+                    ];
+                    selected-id <=> root.reshape-element;
+                    selected(id) => { root.select-reshape-element(id); }
                 }
 
                 VerticalLayout {
@@ -541,33 +539,39 @@ export component MainWindow inherits Window {
                                 width: 100%;
                                 height: 100%;
                                 property <bool> shift-held: false;
+                                property <bool> alt-held: false;
 
                                 pointer-event(event) => {
                                     self.shift-held = event.modifiers.shift;
+                                    self.alt-held = event.modifiers.alt;
                                     if (event.kind == PointerEventKind.down) {
                                         if (event.button == PointerEventButton.left) {
-                                            root.viewport-mouse-event(0, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                                            root.viewport-mouse-event(0, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.alt);
                                         }
                                         if (event.button == PointerEventButton.right) {
-                                            root.viewport-mouse-event(1, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                                            root.viewport-mouse-event(1, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.alt);
                                         }
                                         if (event.button == PointerEventButton.middle) {
-                                            root.viewport-mouse-event(2, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                                            root.viewport-mouse-event(2, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.alt);
                                         }
                                         main-focus.focus();
                                     }
                                     if (event.kind == PointerEventKind.up) {
-                                        root.viewport-mouse-event(3, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                                        root.viewport-mouse-event(3, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.alt);
                                     }
                                 }
 
                                 moved => {
-                                    root.viewport-mouse-event(4, self.mouse-x, self.mouse-y, self.shift-held);
+                                    root.viewport-mouse-event(4, self.mouse-x, self.mouse-y, self.shift-held, self.alt-held);
+                                }
+
+                                double-clicked => {
+                                    root.viewport-mouse-event(6, self.mouse-x, self.mouse-y, self.shift-held, self.alt-held);
                                 }
 
                                 changed has-hover => {
                                     if (!self.has-hover) {
-                                        root.viewport-mouse-event(5, self.mouse-x, self.mouse-y, false);
+                                        root.viewport-mouse-event(5, self.mouse-x, self.mouse-y, false, false);
                                     }
                                 }
 
@@ -580,7 +584,7 @@ export component MainWindow inherits Window {
 
                         // Outliner cell
                         if cell.view-type == "outliner": OutlinerPanel {
-                            items: root.outliner-items;
+                            nodes: root.outliner-nodes;
                             selected-index: root.selected-node-index;
                             can-delete: root.can-delete-selected;
                             can-move-up: root.can-move-up;
@@ -596,6 +600,15 @@ export component MainWindow inherits Window {
                             outdent => { root.outdent-node(); }
                             indent => { root.indent-node(); }
                             select-node(idx) => { root.select-node(idx); }
+                            toggle-node(row) => { root.toggle-node(row); }
+                            move-node(from, to, place) => { root.move-node(from, to, place); }
+                            node-accepts(from, to, place) => { root.node-accepts(from, to, place) }
+                        }
+
+                        // Settings cell
+                        if cell.view-type == "settings": SettingsPanel {
+                            width: 100%;
+                            height: 100%;
                         }
 
                         // Timeline cell
@@ -605,28 +618,44 @@ export component MainWindow inherits Window {
                             duration <=> root.timeline-duration;
                             loop-mode <=> root.timeline-loop-mode;
                             fps <=> root.timeline-fps;
-                            playhead <=> root.timeline-playhead;
+                            time-text: root.timeline-time-text;
                             playing: root.timeline-playing;
                             auto-key <=> root.timeline-auto-key;
                             deform-mode <=> root.timeline-deform-mode;
-                            tracks: root.timeline-tracks;
-                            has-selected-key: root.timeline-has-selected-key;
-                            selected-key-label: root.timeline-selected-key-label;
-                            selected-key-interp: root.timeline-selected-key-interp;
+                            keyframes: root.timeline-keyframes;
+                            mode-id <=> root.timeline-mode-id;
+                            has-selection: root.timeline-has-selection;
+                            interpolation-id <=> root.timeline-interpolation-id;
+                            handles-id <=> root.timeline-handles-id;
+                            has-number: root.timeline-has-number;
+                            has-value: root.timeline-has-value;
+                            value <=> root.timeline-value;
 
                             select-animation(i) => { root.timeline-select-animation(i); }
                             create-animation => { root.timeline-create-animation(); }
                             toggle-play => { root.timeline-toggle-play(); }
-                            scrub-playhead(t) => { root.timeline-scrub-playhead(t); }
                             anim-props-changed(d, l, f) => { root.timeline-anim-props-changed(d, l, f); }
                             set-auto-key(on) => { root.timeline-set-auto-key(on); }
                             set-deform-mode(on) => { root.timeline-set-deform-mode(on); }
                             key-transform => { root.timeline-key-transform(); }
                             key-deform => { root.timeline-key-deform(); }
                             reset-deform => { root.timeline-reset-deform(); }
-                            select-key(t, k) => { root.timeline-select-key(t, k); }
-                            set-key-interp(i) => { root.timeline-set-key-interp(i); }
-                            delete-key => { root.timeline-delete-key(); }
+                            mode-picked(a) => { root.timeline-mode-picked(a); }
+                            interpolation-picked(a) => { root.timeline-interpolation-picked(a); }
+                            handles-picked(a) => { root.timeline-handles-picked(a); }
+                            value-edited(a) => { root.timeline-value-edited(a); }
+                            fit => { root.timeline-fit(); }
+                            keys-resized(a, b, c) => { root.timeline-keys-resized(a, b, c); }
+                            keys-pressed(a, b, c, d, e, f) => { main-focus.focus(); root.timeline-keys-pressed(a, b, c, d, e, f); }
+                            keys-dragged(a, b, c, d, e) => { root.timeline-keys-dragged(a, b, c, d, e); }
+                            keys-released => { root.timeline-keys-released(); }
+                            keys-double-clicked(a, b) => { root.timeline-keys-double-clicked(a, b); }
+                            keys-wheel(a, b, c, d, e, f, g) => { root.timeline-keys-wheel(a, b, c, d, e, f, g); }
+                            ruler-pressed(a, b, c, d) => { main-focus.focus(); root.timeline-ruler-pressed(a, b, c, d); }
+                            row-clicked(a, b, c) => { main-focus.focus(); root.timeline-row-clicked(a, b, c); }
+                            row-toggled(a) => { root.timeline-row-toggled(a); }
+                            rows-scrolled(a) => { root.timeline-rows-scrolled(a); }
+                            range-changed(a, b) => { root.timeline-range-changed(a, b); }
                         }
 
                         // Properties cell
@@ -655,10 +684,14 @@ export component MainWindow inherits Window {
                             node-opacity <=> root.node-opacity;
                             has-sprite: root.has-sprite;
                             draw-order <=> root.draw-order;
+                            is-drawn: root.is-drawn;
+                            has-shape: root.has-shape;
+                            shape-look <=> root.shape-look;
+                            blend-modes: root.blend-modes;
                             blend-mode <=> root.blend-mode;
                             sprite-vertex-count: root.sprite-vertex-count;
                             sprite-has-soft-body: root.sprite-has-soft-body;
-                            sprite-has-skin: root.sprite-has-skin;
+                            has-skin: root.has-skin;
                             has-bone: root.has-bone;
                             bone-length <=> root.bone-length;
                             bone-has-dynamics: root.bone-has-dynamics;
@@ -749,7 +782,8 @@ export component MainWindow inherits Window {
                             flags-changed(h, l) => { root.flags-changed(h, l); }
                             canvas-changed(w, h, ox, oy) => { root.canvas-changed(w, h, ox, oy); }
                             transform-changed(x, y, r, sx, sy, o) => { root.transform-changed(x, y, r, sx, sy, o); }
-                            sprite-props-changed(d, b) => { root.sprite-props-changed(d, b); }
+                            draw-props-changed(d, b) => { root.draw-props-changed(d, b); }
+                            shape-look-changed(look) => { root.shape-look-changed(look); }
                             subdivide-sprite(c, r) => { root.subdivide-sprite(c, r); }
                             add-soft-body => { root.add-soft-body(); }
                             auto-bind-skin => { root.auto-bind-skin(); }
@@ -815,68 +849,4 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.shortcuts-open: ShortcutDialog {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: root.height;
-        z: 200;
-        action-items: root.shortcut-action-items;
-        category-groups: root.shortcut-category-groups;
-        shortcut-items: root.shortcut-key-groups;
-        category-options: root.shortcut-category-options;
-        keyboard-keys: root.shortcut-keyboard-keys;
-        keyboard-width-u: root.shortcut-keyboard-width-u;
-        keyboard-height-u: root.shortcut-keyboard-height-u;
-        pending-conflict: root.shortcut-pending-conflict;
-        capturing-action-id: root.capturing-action-id;
-        capturing-action-label: root.capturing-action-label;
-        editing-binding-index: root.shortcut-editing-binding-index;
-        active-filter-count: root.shortcut-active-filter-count;
-        preset-names: root.shortcut-preset-names;
-        active-preset-name: root.shortcut-active-preset-name;
-        active-preset-is-custom: root.shortcut-active-preset-is-custom;
-        view-mode <=> root.shortcut-view-mode;
-        search-text <=> root.shortcut-search-text;
-        search-key-tokens <=> root.shortcut-search-key-tokens;
-        selected-action-id <=> root.shortcut-selected-action-id;
-        selected-action <=> root.shortcut-selected-action;
-        filter-modified <=> root.shortcut-filter-modified;
-        filter-conflicts <=> root.shortcut-filter-conflicts;
-        filter-unbound <=> root.shortcut-filter-unbound;
-        mod-ctrl <=> root.shortcut-mod-ctrl;
-        mod-shift <=> root.shortcut-mod-shift;
-        mod-alt <=> root.shortcut-mod-alt;
-        capture-trigger-mode <=> root.shortcut-capture-trigger-mode;
-
-        search-text-changed(t) => { root.shortcut-search-text-changed(t); }
-        category-toggled(cat) => { root.shortcut-category-toggled(cat); }
-        status-filters-changed(m, c, u) => { root.shortcut-status-filters-changed(m, c, u); }
-        clear-filters => { root.shortcut-clear-filters(); }
-        toggle-category-section(cat) => { root.shortcut-toggle-category-section(cat); }
-        select-action(id) => { root.shortcut-select-action(id); }
-        edit-binding(id, idx) => { root.shortcut-edit-binding(id, idx); }
-        update-binding-trigger(id, idx, m) => { root.shortcut-update-binding-trigger(id, idx, m); }
-        search-key-recorded(k, c, s, a, m) => { root.shortcut-search-key-recorded(k, c, s, a, m); }
-        search-key-cleared => { root.shortcut-search-key-cleared(); }
-        keyboard-modifiers-changed(c, s, a) => { root.shortcut-keyboard-modifiers-changed(c, s, a); }
-        keyboard-key-clicked(k) => { root.shortcut-keyboard-key-clicked(k); }
-        capture-modifiers-changed(c, s, a, m) => { root.shortcut-capture-modifiers-changed(c, s, a, m); }
-        start-capture(id) => { root.shortcut-capture-started(id); }
-        cancel-capture => { root.shortcut-capture-cancelled(); }
-        key-captured(id, bi, key, ctrl, shift, alt, meta, mode) => { root.shortcut-key-captured(id, bi, key, ctrl, shift, alt, meta, mode); }
-        remove-binding(id, idx) => { root.shortcut-remove-binding(id, idx); }
-        reset-action(id) => { root.shortcut-reset-action(id); }
-        reset-all => { root.shortcut-reset-defaults(); }
-        preset-selected(idx) => { root.shortcut-preset-selected(idx); }
-        create-preset(name) => { root.shortcut-create-preset(name); }
-        delete-preset => { root.shortcut-delete-preset(); }
-        resolve-conflict(mode) => { root.shortcut-resolve-conflict(mode); }
-        closed => {
-            root.shortcut-capture-cancelled();
-            root.shortcut-resolve-conflict("cancel");
-            root.shortcuts-open = false;
-            main-focus.focus();
-        }
-    }
 }

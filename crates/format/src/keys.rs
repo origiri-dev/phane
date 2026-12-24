@@ -16,8 +16,8 @@ pub mod prop {
     /// Editor-only: not selectable in the editor viewport.
     pub const LOCKED: u32 = 5;
 
-    /// A sprite's per-vertex offsets: not stored, only animated (by
-    /// `KeyDeform`). In the Sprite's key block.
+    /// Offsets of a sprite's vertices or a shape's points: not stored, only
+    /// animated (by `KeyDeform`). In the Sprite's key block.
     pub const VERTEX_OFFSETS: u32 = 49;
 }
 

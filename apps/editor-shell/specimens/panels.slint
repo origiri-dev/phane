@@ -4,6 +4,8 @@ import { Tokens } from "@origiri/tokens.slint";
 import { OutlinerPanel } from "../ui/outliner_panel.slint";
 import { PropertiesPanel } from "../ui/properties_panel.slint";
 import { TimelinePanel } from "../ui/timeline_panel.slint";
+import { KeyframeShape } from "@origiri-keyframes/keyframes.slint";
+import { SettingsPanel } from "../ui/settings_panel.slint";
 
 export { Tokens }
 
@@ -19,11 +21,12 @@ export component OutlinerPanelSpecimen inherits Window {
         can-delete: true;
         can-move-down: true;
         can-indent: true;
-        items: [
-            { label: "Robot", kind: "character", depth: 0, hidden: false, locked: false },
-            { label: "Body", kind: "sprite", depth: 1, hidden: false, locked: false },
-            { label: "Arm", kind: "bone", depth: 2, hidden: false, locked: true },
-            { label: "Shadow", kind: "sprite", depth: 1, hidden: true, locked: false },
+        nodes: [
+            { label: "Robot", badge: "Character", depth: 0, parent: -1, is-folder: true, expanded: true },
+            { label: "Body", badge: "Sprite", depth: 1, parent: 0, is-folder: true, expanded: true, selected: true },
+            { label: "Arm", badge: "Bone", depth: 2, parent: 1 },
+            { label: "Legs", badge: "Node", depth: 1, parent: 0, is-folder: true },
+            { label: "Shadow", badge: "Sprite", depth: 1, parent: 0, dimmed: true },
         ];
     }
 }
@@ -52,33 +55,90 @@ export component PropertiesPanelSpecimen inherits Window {
         selected-id: "body";
         selected-name: "Body";
         has-transform: true;
+        is-drawn: true;
         has-sprite: true;
         sprite-vertex-count: 16;
     }
 }
 
+export component ShapePropertiesSpecimen inherits Window {
+    preferred-width: 320px;
+    preferred-height: 760px;
+    background: Tokens.layer;
+
+    PropertiesPanel {
+        width: 100%;
+        height: 100%;
+        has-selection: true;
+        selected-type: "Shape";
+        selected-id: "shape-1";
+        selected-name: "ellipse";
+        is-drawn: true;
+        has-shape: true;
+        shape-look: {
+            fills: true,
+            fill: #d0d4dc,
+            fill-rule: 0,
+            strokes: false,
+            stroke: #202228,
+            stroke-width: 2,
+            stroke-cap: 1,
+            stroke-join: 1,
+        };
+    }
+}
+
 export component TimelinePanelSpecimen inherits Window {
-    preferred-width: 640px;
+    preferred-width: 920px;
     preferred-height: 240px;
     background: Tokens.layer;
 
     TimelinePanel {
         width: 100%;
         height: 100%;
-        animation-names: ["idle", "walk"];
+        animation-names: ["Setup Pose", "idle", "walk"];
         active-animation: 0;
-        duration: 2.0;
-        playhead: 0.5;
-        tracks: [
-            {
-                track-index: 0,
-                label: "body · rotation",
-                is-deform: false,
-                keys: [
-                    { key-index: 0, time: 0.0, fraction: 0.0, selected: false },
-                    { key-index: 1, time: 1.0, fraction: 0.5, selected: true },
-                ],
-            },
-        ];
+        deform-mode: true;
+        time-text: "0:30 / 2:00";
+        has-selection: true;
+        interpolation-id: "bezier";
+        handles-id: "auto";
+        has-number: true;
+        has-value: true;
+        value: 12.5;
+        keyframes: {
+            ticks: [
+                { x: 16px, label: "0:00" },
+                { x: 256px, label: "1:00" },
+                { x: 496px, label: "2:00" },
+            ],
+            rows: [
+                { index: 0, y: 0px, label: "All keys", color: -1 },
+                { index: 1, y: 24px, label: "Body", folds: true, color: -1 },
+                { index: 2, y: 48px, label: "Rotation (°)", depth: 1, color: 3 },
+            ],
+            keys: [
+                { x: 16px, y: 12px, shape: KeyframeShape.summary, color: -1 },
+                { x: 16px, y: 36px, shape: KeyframeShape.summary, color: -1 },
+                { x: 16px, y: 60px, shape: KeyframeShape.bezier, color: 3, selected: true },
+            ],
+            content-start: 16px,
+            content-end: 496px,
+            has-playhead: true,
+            playhead: 136px,
+            range-start: 0,
+            range-size: 1,
+        };
+    }
+}
+
+export component SettingsPanelSpecimen inherits Window {
+    preferred-width: 820px;
+    preferred-height: 480px;
+    background: Tokens.layer;
+
+    SettingsPanel {
+        width: 100%;
+        height: 100%;
     }
 }

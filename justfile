@@ -4,7 +4,7 @@ default:
 
 #[ Application ]
 
-# Type-check UI shell and state without building Vulkan viewport renderer.
+# Type-check UI shell and state only.
 check-fast:
     cargo check -p orie-shell-state -p orie-editor-shell
 

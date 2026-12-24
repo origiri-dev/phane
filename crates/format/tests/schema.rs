@@ -77,3 +77,34 @@ fn unknown_type_is_an_error() {
         other => panic!("expected an unknown-type error, got {other:?}"),
     }
 }
+
+#[test]
+fn a_key_without_an_id_is_refused_by_both_loaders() {
+    let root = std::env::temp_dir().join(format!("orie-key-id-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let write = |name: &str, json: &str| std::fs::write(root.join(name), json).unwrap();
+    write(
+        "orie.json",
+        r#"{ "format": 2, "name": "t", "rig": "rig.json", "files": ["a.json"] }"#,
+    );
+    write(
+        "rig.json",
+        r#"{ "type": "Character", "children": [{ "type": "Node", "id": "n" }] }"#,
+    );
+    let animation = |key_id: &str| {
+        format!(
+            r#"{{ "type": "Animation", "children": [{{ "type": "Track", "id": "t", "target": "n",
+                 "property": "x", "children": [{{ "type": "KeyFloat"{key_id}, "value": 1.0 }}] }}] }}"#
+        )
+    };
+    write("a.json", &animation(""));
+    for error in [
+        orie_format::dir::load(&root).unwrap_err(),
+        orie_format::dir::load_project(&root).unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("a KeyFloat needs an `id`"), "{error}");
+    }
+    write("a.json", &animation(r#", "id": "k""#));
+    assert!(orie_format::dir::load(&root).is_ok());
+    std::fs::remove_dir_all(&root).unwrap();
+}

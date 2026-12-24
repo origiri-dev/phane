@@ -1,0 +1,255 @@
+//! The settings pane: shows Orie's [`Settings`], and applies and stores them
+//! whenever the user changes one.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use orie_editor_shell::theme::Appearance;
+use orie_editor_shell::{AppSettings, LookOption, MainWindow, SettingsColor, SettingsSearch, Shortcuts};
+use orie_shell_state::Settings;
+use origiri_settings::{ACCENT_SWATCHES, look_previews};
+use origiri_theme::palette::RgbColor;
+use origiri_theme::{Environment, MaterialSupport, Platform};
+use slint::{Color, ComponentHandle, ModelRc, VecModel};
+
+fn color(c: RgbColor) -> Color {
+    Color::from_rgb_u8(c.r, c.g, c.b)
+}
+
+fn hex(c: Color) -> String {
+    RgbColor::new(c.red(), c.green(), c.blue()).to_hex()
+}
+
+/// Shows `settings` in the pane.
+fn show(app: &MainWindow, appearance: &Appearance, settings: &Settings) {
+    let ui = app.global::<AppSettings>();
+    let theme = &settings.theme;
+    let env = Environment {
+        platform: Platform::current(),
+        system: appearance.system(),
+        materials: MaterialSupport::NONE,
+    };
+    let looks = look_previews(theme, &env).into_iter().map(|look| LookOption {
+        id: look.id.into(),
+        name: look.name.into(),
+        background: color(look.background),
+        surface: color(look.surface),
+        text: color(look.text),
+        accent: color(look.accent),
+    });
+    ui.set_looks(ModelRc::new(VecModel::from_iter(looks)));
+    ui.set_look(theme.look.as_str().into());
+    ui.set_mode(theme.mode.as_str().into());
+    ui.set_accent(theme.accent.as_str().into());
+    if let Some(accent) = RgbColor::from_hex(&theme.accent_color) {
+        ui.set_accent_color(color(accent));
+    }
+    ui.set_corner_radius(theme.corner_radius.as_str().into());
+    ui.set_border_width(theme.border_width.as_str().into());
+    ui.set_animation(theme.animation.as_str().into());
+    ui.set_spacing(theme.spacing.as_str().into());
+    ui.set_canvas_width(settings.canvas[0] as f32);
+    ui.set_canvas_height(settings.canvas[1] as f32);
+    ui.set_undo_steps(settings.undo_steps as f32);
+}
+
+/// What the pane shows.
+fn read(app: &MainWindow) -> Settings {
+    let ui = app.global::<AppSettings>();
+    let mut settings = Settings::default();
+    let theme = &mut settings.theme;
+    theme.look = ui.get_look().into();
+    theme.mode = ui.get_mode().into();
+    theme.accent = ui.get_accent().into();
+    theme.accent_color = hex(ui.get_accent_color());
+    theme.corner_radius = ui.get_corner_radius().into();
+    theme.border_width = ui.get_border_width().into();
+    theme.animation = ui.get_animation().into();
+    theme.spacing = ui.get_spacing().into();
+    settings.canvas = [ui.get_canvas_width(), ui.get_canvas_height()].map(|side| side.round() as u32);
+    settings.undo_steps = ui.get_undo_steps().round() as usize;
+    settings.in_range()
+}
+
+/// Connects the pane. `apply` gets the settings after every change, for what
+/// is not the theme.
+pub fn attach(
+    app: &MainWindow,
+    appearance: &Appearance,
+    settings: Rc<RefCell<Settings>>,
+    path: Option<PathBuf>,
+    apply: impl Fn(&Settings) + 'static,
+) {
+    app.global::<SettingsSearch>()
+        .on_matches(|words, text| origiri_settings::matches(&words, &text));
+    let colors = app.global::<SettingsColor>();
+    colors.on_format(|c| hex(c).into());
+    colors.on_parse(|text, otherwise| RgbColor::from_hex(&text).map_or(otherwise, color));
+
+    let ui = app.global::<AppSettings>();
+    let swatches: Vec<Color> = ACCENT_SWATCHES.into_iter().map(color).collect();
+    ui.set_accent_swatches(ModelRc::new(VecModel::from(swatches)));
+    show(app, appearance, &settings.borrow());
+
+    let weak = app.as_weak();
+    let appearance = appearance.clone();
+    ui.on_changed_by_user(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let new = read(&app);
+        if *settings.borrow() == new {
+            return;
+        }
+        if settings.borrow().theme != new.theme {
+            appearance.set_settings(new.theme.to_settings());
+            // The pictures of the looks follow the mode.
+            show(&app, &appearance, &new);
+        }
+        apply(&new);
+        if let Some(path) = &path
+            && let Err(err) = new.save_to_file(path)
+        {
+            app.set_status_text(format!("Settings not saved: {err}").into());
+            app.set_status_type("error".into());
+        }
+        *settings.borrow_mut() = new;
+    });
+
+    let weak = app.as_weak();
+    ui.on_section_picked(move || {
+        if let Some(app) = weak.upgrade() {
+            leave(&app);
+        }
+    });
+}
+
+/// Ends what the user was in the middle of when they go elsewhere.
+pub fn leave(app: &MainWindow) {
+    let shortcuts = app.global::<Shortcuts>();
+    if !shortcuts.get_capturing_action_id().is_empty() {
+        shortcuts.invoke_capture_cancelled();
+    }
+    if shortcuts.get_pending_conflict().active {
+        shortcuts.invoke_resolve_conflict("cancel".into());
+    }
+    app.global::<SettingsSearch>().set_text("".into());
+}
+
+#[cfg(test)]
+mod tests {
+    use orie_shell_state::PaneState;
+    use origiri_theme::{Accent, Look, Mode};
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+    use slint::{LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel};
+
+    use super::*;
+
+    struct Headless(Rc<MinimalSoftwareWindow>);
+
+    impl Platform for Headless {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    const SIZE: (u32, u32) = (1280, 800);
+
+    /// Lets the window settle; `ORIE_TEST_PICTURES` names a directory to
+    /// save what it shows in, as `<name>.ppm`.
+    fn settle(window: &MinimalSoftwareWindow, name: &str) {
+        let mut pixels = vec![Rgb8Pixel::new(0, 0, 0); (SIZE.0 * SIZE.1) as usize];
+        for _ in 0..3 {
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, SIZE.0 as usize);
+            });
+        }
+        if let Ok(dir) = std::env::var("ORIE_TEST_PICTURES") {
+            let mut ppm = format!("P6\n{} {}\n255\n", SIZE.0, SIZE.1).into_bytes();
+            ppm.extend(pixels.iter().flat_map(|p| [p.r, p.g, p.b]));
+            std::fs::write(format!("{dir}/{name}.ppm"), ppm).unwrap();
+        }
+    }
+
+    fn click(window: &MinimalSoftwareWindow, x: f32, y: f32) {
+        let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        window.window().dispatch_event(WindowEvent::PointerMoved { position });
+        window.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    #[test]
+    fn a_change_in_the_pane_shows_applies_and_is_stored() {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
+
+        let app = MainWindow::new().unwrap();
+        let mut panes = PaneState::new();
+        panes.open_settings();
+        let panes = Rc::new(RefCell::new(panes));
+        {
+            let (panes, weak) = (panes.clone(), app.as_weak());
+            app.on_relayout(move |w, h| {
+                panes.borrow_mut().resize_viewport(w, h);
+                orie_editor_shell::relayout_panes(&panes, &weak.unwrap());
+            });
+        }
+        orie_editor_shell::relayout_panes(&panes, &app);
+
+        let path = std::env::temp_dir().join(format!("orie-pane-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let appearance = Appearance::manual(Settings::default().theme.to_settings());
+        appearance.attach(&app);
+        let settings = Rc::new(RefCell::new(Settings::default()));
+        let applied = Rc::new(RefCell::new(Vec::new()));
+        {
+            let applied = applied.clone();
+            let apply = move |s: &Settings| applied.borrow_mut().push(s.undo_steps);
+            attach(&app, &appearance, settings.clone(), Some(path.clone()), apply);
+        }
+        app.show().unwrap();
+        settle(&window, "settings");
+
+        // The first pictures: the system's look, then Origiri's. They are
+        // under the menu, the tool bar, the pane's header and the heading.
+        click(&window, 181.0 + 16.0 + 216.0 + 124.0 + 58.0, 28.0 + 36.0 + 80.0 + 40.0);
+        settle(&window, "origiri");
+        assert_eq!(settings.borrow().theme.look, "origiri");
+        assert_eq!(appearance.settings().look, Look::scheme("origiri"));
+        assert_eq!(Settings::load_from_file(&path), *settings.borrow());
+
+        // What every other control reports.
+        let ui = app.global::<AppSettings>();
+        ui.set_mode("light".into());
+        ui.set_accent("custom".into());
+        ui.set_accent_color(Color::from_rgb_u8(0x10, 0xb9, 0x81));
+        ui.set_corner_radius("large".into());
+        ui.set_undo_steps(40.0);
+        ui.invoke_changed_by_user();
+        settle(&window, "light");
+        let theme = appearance.settings();
+        assert_eq!(theme.mode, Mode::Light);
+        assert_eq!(theme.accent, Accent::Custom(RgbColor::new(0x10, 0xb9, 0x81)));
+        assert_eq!(applied.borrow().last(), Some(&40));
+        assert_eq!(Settings::load_from_file(&path), *settings.borrow());
+
+        // Nothing changed: nothing is applied.
+        let before = applied.borrow().len();
+        ui.invoke_changed_by_user();
+        assert_eq!(applied.borrow().len(), before);
+
+        app.global::<SettingsSearch>().set_text("undo".into());
+        settle(&window, "search");
+        app.global::<SettingsSearch>().set_text("nothing like it".into());
+        settle(&window, "none");
+        leave(&app);
+        assert!(app.global::<SettingsSearch>().get_text().is_empty());
+        std::fs::remove_file(&path).unwrap();
+    }
+}

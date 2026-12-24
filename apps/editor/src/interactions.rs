@@ -29,7 +29,7 @@ pub enum RefPool {
     InputsTrigger,
     Events,
     SpatialNodes,
-    Sprites,
+    Drawn,
 }
 
 /// Collects valid reference candidates from `project` for a given pool.
@@ -361,9 +361,12 @@ fn collect_from_tree(node: &ProjectNode, pool: RefPool, out: &mut Vec<RefCandida
             RefPool::InputsTrigger => matches!(node.kind, Kind::InputTrigger(_)),
             RefPool::Events => matches!(node.kind, Kind::Event(_)),
             RefPool::SpatialNodes => {
-                matches!(node.kind, Kind::Node(_) | Kind::Bone(_) | Kind::Sprite(_))
+                matches!(
+                    node.kind,
+                    Kind::Node(_) | Kind::Bone(_) | Kind::Sprite(_) | Kind::Shape(_)
+                )
             }
-            RefPool::Sprites => matches!(node.kind, Kind::Sprite(_)),
+            RefPool::Drawn => node.kind.draw().is_some(),
         };
         if matches {
             out.push(node_candidate(node));

@@ -3,11 +3,13 @@
     {
       "children": [
         {
+          "id": "gaze-right-pupils-x-0",
           "time": 0.0,
           "type": "KeyFloat",
           "value": 10.0
         }
       ],
+      "id": "gaze-right-pupils-x",
       "property": "x",
       "target": "pupils",
       "type": "Track"
@@ -15,11 +17,13 @@
     {
       "children": [
         {
+          "id": "gaze-right-pupils-y-0",
           "time": 0.0,
           "type": "KeyFloat",
           "value": 0.0
         }
       ],
+      "id": "gaze-right-pupils-y",
       "property": "y",
       "target": "pupils",
       "type": "Track"

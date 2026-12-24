@@ -24,10 +24,12 @@ fn sample_round_trips_through_orie() {
 #[test]
 fn rejects_another_major_version() {
     let mut bytes = orie_file::write(&sample()).unwrap();
-    bytes[4..6].copy_from_slice(&2u16.to_le_bytes());
+    bytes[4..6].copy_from_slice(&(orie_file::MAJOR + 1).to_le_bytes());
     assert_eq!(
         orie_file::read(&bytes),
-        Err(FormatError::UnsupportedVersion { major: 2 })
+        Err(FormatError::UnsupportedVersion {
+            major: orie_file::MAJOR + 1
+        })
     );
 }
 

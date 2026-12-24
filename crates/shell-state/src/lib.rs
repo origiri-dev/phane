@@ -3,9 +3,11 @@
 
 pub mod keymap;
 pub mod paths;
+pub mod settings;
 
 pub use keymap::{Keymap, OrieAction, orie_action_registry};
 pub use paths::AppPaths;
+pub use settings::Settings;
 
 use std::path::Path;
 
@@ -64,7 +66,7 @@ pub fn create_orie_tree() -> PaneNode {
                     orientation: "vertical".into(),
                     children: vec![
                         SplitChild {
-                            size: 0.72,
+                            size: 0.60,
                             node: PaneNode::Pane {
                                 id: 2,
                                 title: "Viewport".into(),
@@ -73,7 +75,7 @@ pub fn create_orie_tree() -> PaneNode {
                             },
                         },
                         SplitChild {
-                            size: 0.28,
+                            size: 0.40,
                             node: PaneNode::Pane {
                                 id: 7,
                                 title: "Timeline".into(),
@@ -138,6 +140,9 @@ pub fn to_cell_info(r: &PaneRect, registry: &ViewRegistry) -> CellInfo {
     }
 }
 
+/// The view that shows the settings.
+pub const SETTINGS_VIEW: &str = "settings";
+
 /// The views a pane can show. The viewport is pinned; the panels can be
 /// switched and added as tabs.
 pub fn orie_view_registry() -> ViewRegistry {
@@ -146,6 +151,7 @@ pub fn orie_view_registry() -> ViewRegistry {
         ViewDef::new("outliner", "Outliner"),
         ViewDef::new("properties", "Properties"),
         ViewDef::new("timeline", "Timeline"),
+        ViewDef::new(SETTINGS_VIEW, "Settings"),
     ])
     .expect("Orie's view registry is valid")
 }
@@ -245,8 +251,13 @@ impl PaneState {
         state
     }
 
+    /// Settings that fill the window are a visit, not part of the layout.
     pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
-        let Some(root) = self.tree.root.as_ref() else {
+        let mut tree = PaneTree::new(self.tree.root.clone());
+        if let Some(id) = self.filling_settings() {
+            tree.remove_standalone(id);
+        }
+        let Some(root) = tree.root.as_ref() else {
             return Ok(());
         };
         let json = serde_json::to_string_pretty(root).map_err(std::io::Error::other)?;
@@ -258,6 +269,58 @@ impl PaneState {
         self.tree = PaneTree::new(Some(create_orie_tree()));
         self.maximized_leaf_id = None;
         self.divider_drag = None;
+    }
+
+    /// The settings pane, if it is all the window shows.
+    pub fn filling_settings(&self) -> Option<i32> {
+        let id = self.maximized_leaf_id?;
+        let node = self.tree.root.as_ref()?.find(id)?;
+        matches!(node, PaneNode::Pane { view_type, .. } if view_type == SETTINGS_VIEW).then_some(id)
+    }
+
+    /// Brings up the settings: where the layout has them, or else in a pane
+    /// that fills the window until it is closed or restored into the layout.
+    pub fn open_settings(&mut self) {
+        let place = self.tree.root.as_ref().and_then(|root| find_view(root, SETTINGS_VIEW, None));
+        match place {
+            Some((id, group)) => {
+                let shown = group.map_or(id, |(group, index)| {
+                    self.select_tab(group, index);
+                    group
+                });
+                if self.maximized_leaf_id != Some(shown) {
+                    self.maximized_leaf_id = None;
+                }
+            }
+            None => {
+                self.maximized_leaf_id = self.tree.split_root("horizontal", false, SETTINGS_VIEW, "Settings");
+            }
+        }
+    }
+
+    /// Closes pane `pane`, a tab of `group` if it has one. A pinned view
+    /// stays.
+    pub fn close_pane(&mut self, pane: i32, group: Option<i32>) -> bool {
+        let view = match self.tree.root.as_ref().and_then(|root| root.find(pane)) {
+            Some(PaneNode::Pane { view_type, .. }) => view_type.clone(),
+            _ => return false,
+        };
+        if self.registry.is_locked(&view) {
+            return false;
+        }
+        let closed = match group {
+            Some(group) => self.tree.close_tab(group, pane),
+            None => self.tree.remove_standalone(pane),
+        };
+        if closed {
+            self.tree.prune_empty_groups(&[]);
+            let shown = self.maximized_leaf_id;
+            let gone = shown.is_some_and(|id| self.tree.root.as_ref().is_none_or(|r| r.find(id).is_none()));
+            if gone {
+                self.maximized_leaf_id = None;
+            }
+        }
+        closed
     }
 
     /// Shows view `view_id` in pane `pane_id` instead of its current one.
@@ -281,6 +344,19 @@ fn has_pinned_views(registry: &ViewRegistry, node: &PaneNode) -> bool {
         .iter()
         .filter(|v| !v.switchable)
         .all(|v| contains_view(node, &v.id))
+}
+
+/// The first pane that shows `view`: its id, and the group it is a tab of
+/// with its place there.
+fn find_view(node: &PaneNode, view: &str, group: Option<(i32, usize)>) -> Option<(i32, Option<(i32, usize)>)> {
+    match node {
+        PaneNode::Pane { id, view_type, .. } => (view_type == view).then_some((*id, group)),
+        PaneNode::Split { children, .. } => children.iter().find_map(|c| find_view(&c.node, view, None)),
+        PaneNode::Tabs { id, children, .. } | PaneNode::Drawer { id, children, .. } => children
+            .iter()
+            .enumerate()
+            .find_map(|(i, c)| find_view(&c.node, view, Some((*id, i)))),
+    }
 }
 
 fn contains_view(node: &PaneNode, view: &str) -> bool {
@@ -321,5 +397,58 @@ mod tests {
         let cells = state.compute_cells();
         let content = cells.iter().find(|c| c.kind == "content").unwrap();
         assert_eq!((content.view_type.as_str(), content.title.as_str()), ("outliner", "Outliner"));
+    }
+
+    fn views(state: &PaneState) -> Vec<String> {
+        let cells = state.compute_cells();
+        cells.into_iter().filter(|c| c.kind == "content").map(|c| c.view_type).collect()
+    }
+
+    #[test]
+    fn settings_fill_the_window_and_leave_the_layout_as_it_was() {
+        let mut state = PaneState::new();
+        let before = state.compute_cells();
+        state.open_settings();
+        assert_eq!(views(&state), ["settings"]);
+        let id = state.filling_settings().expect("filling");
+
+        // They are not saved while they fill it.
+        let path = std::env::temp_dir().join(format!("orie-panes-{}.json", std::process::id()));
+        state.save_to_file(&path).unwrap();
+        assert!(!views(&PaneState::load_from_file(&path)).contains(&"settings".into()));
+
+        // Asked for again, nothing changes.
+        state.open_settings();
+        assert_eq!(state.filling_settings(), Some(id));
+
+        assert!(state.close_pane(id, None));
+        let after = state.compute_cells();
+        assert_eq!(before.len(), after.len());
+        for (a, b) in before.iter().zip(&after) {
+            assert_eq!((a.x, a.width, &a.view_type), (b.x, b.width, &b.view_type));
+        }
+
+        // Restored into the layout they are part of it.
+        state.open_settings();
+        let id = state.filling_settings().unwrap();
+        state.toggle_maximize(id);
+        assert_eq!(state.filling_settings(), None);
+        state.save_to_file(&path).unwrap();
+        let mut state = PaneState::load_from_file(&path);
+        assert!(views(&state).contains(&"settings".into()));
+        // Asked for behind another pane, they come to light.
+        state.toggle_maximize(2);
+        state.open_settings();
+        assert!(views(&state).contains(&"settings".into()));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_pinned_view_does_not_close_and_an_empty_group_goes() {
+        let mut state = PaneState::new();
+        assert!(!state.close_pane(2, None), "the viewport is pinned");
+        assert!(state.close_pane(7, None));
+        assert!(!views(&state).contains(&"timeline".into()));
+        assert!(!state.close_pane(7, None));
     }
 }

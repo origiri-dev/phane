@@ -36,7 +36,7 @@ All commits must follow the Conventional Commits format: `type(scope): descripti
 
 Use the affected app, crate, or subsystem as the scope:
 -| **Apps**: `editor`
--| **Crates**: `core`, `viewport`
+-| **Crates**: `format`, `runtime`, `shell-state`
 -| **Tooling / Infra**: `nix`, `deps`, `docs`
 
 @callout(tip)

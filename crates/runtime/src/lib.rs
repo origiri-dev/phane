@@ -4,9 +4,8 @@
 //! every [`Character`] instantiated from it. A character advances in time
 //! (state-machine layers mix their animations into node properties, nodes are
 //! transformed down the hierarchy, sprite meshes follow, soft bodies are
-//! simulated) and yields a [`DrawList`]: what to draw, in order, with the
-//! deformed vertices. Drawing itself belongs to a renderer crate
-//! (`orie-render-wgpu`, `orie-render-cpu`); nothing here touches a GPU.
+//! simulated) and yields what to draw, in order ([`Character::items`]), for
+//! `laminis-render` or `laminis-render-wgpu`; nothing here touches a GPU.
 //!
 //! The host drives a character through its inputs ([`Character::set_number`],
 //! [`Character::set_bool`], [`Character::fire`]) and hears back through events
@@ -16,8 +15,10 @@
 //! Space: character pixels, y down, the canvas spanning `(0,0)..file.canvas()`.
 
 mod animation;
+pub mod curve;
 mod physics;
 mod reactions;
+mod shape;
 mod state_machine;
 
 use std::collections::HashMap;
@@ -25,15 +26,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{Affine2, Vec2};
+use laminis_render::{self as render, Image, Item, Mesh, Paint, Style};
 use orie_format::schema::Schema;
 use orie_format::{
-    BlendMode, Document, FollowWhen, FormatError, Kind, LayerBlend, NodeProps, ObjectIndex,
-    PointerEvent, TextureImage,
+    BlendMode, BlendSpace, Document, FollowWhen, FormatError, Kind, LayerBlend, NodeProps, ObjectIndex,
+    PointerEvent,
 };
 
+use curve::{DeformCurve, FloatCurve};
 use animation::{AnimationDef, DeformTrack, TrackDef};
 use physics::{BoneChainLink, BoneDynamics, BoneDynamicsDef, BoneDynamicsParams, SoftBody, SoftBodyDef};
 use reactions::{Action, FollowDef, HitAreaDef, ListenerDef, Shape};
+use shape::{ShapeDef, ShapeState};
 use state_machine::{InputDef, LayerDef, LayerState};
 
 pub use state_machine::InputKind;
@@ -46,6 +50,7 @@ pub struct File {
     meta: orie_format::Meta,
     canvas: Vec2,
     origin: Vec2,
+    blend_space: BlendSpace,
     nodes: Vec<NodeDef>,
     bone_dynamics: Vec<BoneDynamicsDef>,
     sprites: Vec<SpriteDef>,
@@ -56,7 +61,7 @@ pub struct File {
     events: Vec<FiredEvent>,
     hit_areas: Vec<HitAreaDef>,
     follows: Vec<FollowDef>,
-    textures: Vec<TextureImage>,
+    textures: Vec<Arc<Image>>,
 }
 
 #[derive(Debug)]
@@ -65,17 +70,15 @@ struct NodeDef {
     setup: NodeProps,
 }
 
-/// A sprite's static mesh data: what renderers upload once per file.
+/// Something drawn: a textured mesh or a vector shape.
 #[derive(Debug)]
 pub struct SpriteDef {
     pub name: String,
-    /// Index into [`File::textures`].
-    pub texture: usize,
     pub blend_mode: BlendMode,
-    pub uvs: Vec<Vec2>,
-    pub indices: Vec<u32>,
+    look: Look,
     node: usize,
     draw_order: i32,
+    /// A mesh's vertices or a path's points, in the node's space.
     rest: Vec<Vec2>,
     soft_body: Option<SoftBodyDef>,
     skin: Option<SkinDef>,
@@ -83,9 +86,16 @@ pub struct SpriteDef {
     pub clip: Option<Clip>,
 }
 
+#[derive(Debug)]
+enum Look {
+    /// The texture is an index into [`File::textures`].
+    Image { texture: usize, mesh: Arc<Mesh> },
+    Shape(ShapeDef),
+}
+
 /// What a sprite is clipped to: the union of its mask sprites' alpha, or
 /// what lies outside it when `invert`.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Clip {
     /// Sprite indices (into [`File::sprites`]).
     pub masks: Vec<usize>,
@@ -145,6 +155,7 @@ impl File {
         let Kind::Character(character) = &document.objects[0].kind else {
             unreachable!("validate() guarantees the Character comes first");
         };
+        let blend_space = character.blend_space;
         let canvas = Vec2::new(character.width, character.height);
         let origin = Vec2::new(character.origin_x, character.origin_y);
 
@@ -226,10 +237,10 @@ impl File {
 
         let mut sprites = Vec::new();
         for (index, object) in document.objects.iter().enumerate() {
-            let Kind::Sprite(sprite) = &object.kind else {
+            let (Some(draw), Some(points)) = (object.kind.draw(), object.kind.moved_points()) else {
                 continue;
             };
-            let node = slot_of[index].expect("a sprite is a node");
+            let node = slot_of[index].expect("what is drawn is a node");
             let skin = document
                 .objects
                 .iter()
@@ -280,13 +291,31 @@ impl File {
                     }
                     _ => None,
                 });
-            let rest = document.read_vec2(sprite.positions);
-            let indices = document.read_indices(sprite.triangles);
+            let rest = document.read_vec2(points);
+            let look = match &object.kind {
+                Kind::Sprite(sprite) => Look::Image {
+                    texture: document.texture_slot(sprite.texture),
+                    mesh: Arc::new(Mesh {
+                        uvs: document.read_vec2(sprite.uvs),
+                        indices: document.read_indices(sprite.triangles),
+                    }),
+                },
+                Kind::Shape(shape) => Look::Shape(ShapeDef::new(
+                    shape,
+                    document.path(shape).expect("validated path"),
+                    setup_world[node],
+                )),
+                _ => unreachable!("only sprites and shapes are drawn"),
+            };
+            let indices: &[u32] = match &look {
+                Look::Image { mesh, .. } => &mesh.indices,
+                Look::Shape(_) => &[],
+            };
             let soft_body = document.objects.iter().find_map(|child| match &child.kind {
                 Kind::SoftBody(body) if child.parent == Some(index as ObjectIndex) => {
                     Some(SoftBodyDef::new(
                         document.read_f32(body.pin_weights),
-                        &indices,
+                        indices,
                         physics::Params {
                             stiffness: body.stiffness,
                             damping: body.damping,
@@ -301,12 +330,10 @@ impl File {
             });
             sprites.push(SpriteDef {
                 name: object.name.clone(),
-                texture: document.texture_slot(sprite.texture),
-                blend_mode: sprite.blend_mode,
-                uvs: document.read_vec2(sprite.uvs),
-                indices,
+                blend_mode: draw.blend_mode,
+                look,
                 node,
-                draw_order: sprite.draw_order,
+                draw_order: draw.draw_order,
                 rest,
                 soft_body,
                 skin,
@@ -318,7 +345,7 @@ impl File {
             .objects
             .iter()
             .enumerate()
-            .filter(|(_, o)| matches!(o.kind, Kind::Sprite(_)))
+            .filter(|(_, o)| o.kind.draw().is_some())
             .map(|(i, _)| i)
             .collect();
         for (slot, &object) in sprite_objects.iter().enumerate() {
@@ -358,14 +385,8 @@ impl File {
         let sprite_slot = |object: u32| {
             document.objects[..object as usize]
                 .iter()
-                .filter(|o| matches!(o.kind, Kind::Sprite(_)))
+                .filter(|o| o.kind.draw().is_some())
                 .count()
-        };
-        let key_of = |key: &orie_format::KeyFrame| animation::Key {
-            time: key.time,
-            interpolation: key.interpolation,
-            bezier: [key.bezier_x1, key.bezier_y1, key.bezier_x2, key.bezier_y2],
-            value: 0.0,
         };
         for (index, object) in document.objects.iter().enumerate() {
             let Kind::Track(track) = &object.kind else {
@@ -382,14 +403,14 @@ impl File {
                     .filter(|k| k.parent == Some(index as ObjectIndex))
                     .filter_map(|k| match &k.kind {
                         Kind::KeyDeform(key) => {
-                            Some((key_of(&key.key), document.read_vec2(key.offsets)))
+                            Some((key.clone(), document.read_vec2(key.offsets)))
                         }
                         _ => None,
-                    })
-                    .collect();
-                animations[animation]
-                    .deforms
-                    .push(DeformTrack::new(sprite_slot(track.target), keys));
+                    });
+                animations[animation].deforms.push(DeformTrack {
+                    sprite: sprite_slot(track.target),
+                    curve: DeformCurve::new(keys),
+                });
                 continue;
             }
             let keys = document
@@ -397,18 +418,14 @@ impl File {
                 .iter()
                 .filter(|k| k.parent == Some(index as ObjectIndex))
                 .filter_map(|k| match &k.kind {
-                    Kind::KeyFloat(key) => Some(animation::Key {
-                        value: key.value,
-                        ..key_of(&key.key)
-                    }),
+                    Kind::KeyFloat(key) => Some(*key),
                     _ => None,
-                })
-                .collect();
-            animations[animation].tracks.push(TrackDef::new(
-                slot_of[track.target as usize].expect("validate() guarantees a node target"),
-                track.property,
-                keys,
-            ));
+                });
+            animations[animation].tracks.push(TrackDef {
+                node: slot_of[track.target as usize].expect("validate() guarantees a node target"),
+                property: track.property,
+                curve: FloatCurve::new(keys),
+            });
         }
 
         let mut event_slot = vec![None; document.objects.len()];
@@ -512,6 +529,7 @@ impl File {
             meta: document.meta,
             canvas,
             origin,
+            blend_space,
             nodes,
             bone_dynamics,
             sprites,
@@ -535,6 +553,12 @@ impl File {
         self.canvas
     }
 
+    /// The space the character's colors are mixed in: that of the target it is
+    /// drawn to.
+    pub fn blend_space(&self) -> BlendSpace {
+        self.blend_space
+    }
+
     /// The character's anchor point on the canvas, as fractions of its size.
     pub fn origin(&self) -> Vec2 {
         self.origin
@@ -545,7 +569,7 @@ impl File {
     }
 
     /// Premultiplied sRGB RGBA8 textures with their mip chains.
-    pub fn textures(&self) -> &[TextureImage] {
+    pub fn textures(&self) -> &[Arc<Image>] {
         &self.textures
     }
 
@@ -650,6 +674,10 @@ pub struct Character {
     /// Per sprite: this frame's vertex offsets (blend shapes), in its own space.
     offsets: Vec<Vec<Vec2>>,
     bodies: Vec<Option<SoftBody>>,
+    /// Per sprite: the outlines of a shape as it is now.
+    shapes: Vec<Option<ShapeState>>,
+    /// Target pixels per character pixel the outlines are fine enough for.
+    detail: f32,
     bone_chains: Vec<BoneDynamics>,
     host_position: Vec2,
     order: Vec<usize>,
@@ -676,32 +704,6 @@ fn xorshift(state: &mut u64) -> f32 {
     *state ^= *state << 25;
     *state ^= *state >> 27;
     (state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
-}
-
-/// One sprite to draw.
-#[derive(Debug, Clone, Copy)]
-pub struct DrawItem<'a> {
-    /// Index into [`File::sprites`]: the static UVs, indices and texture.
-    pub sprite: usize,
-    /// Deformed vertex positions in character pixels.
-    pub positions: &'a [Vec2],
-    pub opacity: f32,
-}
-
-/// Everything to draw for one frame, back to front.
-#[derive(Debug)]
-pub struct DrawList<'a> {
-    pub file: &'a File,
-    pub items: Vec<DrawItem<'a>>,
-    positions: &'a [Vec<Vec2>],
-}
-
-impl DrawList<'_> {
-    /// Any sprite's deformed positions this frame (for clip masks, which are
-    /// drawn into a mask whether or not they are drawn themselves).
-    pub fn positions(&self, sprite: usize) -> &[Vec2] {
-        &self.positions[sprite]
-    }
 }
 
 impl Character {
@@ -737,6 +739,12 @@ impl Character {
                 .iter()
                 .map(|s| s.soft_body.as_ref().map(|_| SoftBody::default()))
                 .collect(),
+            shapes: file
+                .sprites
+                .iter()
+                .map(|s| matches!(s.look, Look::Shape(_)).then(ShapeState::default))
+                .collect(),
+            detail: 1.0,
             bone_chains: (0..file.bone_dynamics.len())
                 .map(|_| BoneDynamics::default())
                 .collect(),
@@ -767,6 +775,30 @@ impl Character {
     /// by soft bodies as inertia, scaled by their `inertia_scale`.
     pub fn set_host_position(&mut self, position: Vec2) {
         self.host_position = position;
+    }
+
+    /// How large the character is shown: target pixels per character pixel.
+    /// Vector shapes are cut finely enough for it, anew only when the size has
+    /// doubled or halved. Returns whether they were.
+    pub fn set_scale(&mut self, scale: f32) -> bool {
+        let detail = scale.clamp(1.0 / 64.0, 1024.0).log2().ceil().exp2();
+        let finer = detail != self.detail;
+        if finer {
+            self.detail = detail;
+            for shape in self.shapes.iter_mut().flatten() {
+                *shape = ShapeState::default();
+            }
+            self.outline_shapes();
+        }
+        finer
+    }
+
+    fn outline_shapes(&mut self) {
+        for (index, sprite) in self.file.sprites.iter().enumerate() {
+            if let (Look::Shape(def), Some(state)) = (&sprite.look, &mut self.shapes[index]) {
+                state.follow(def, &self.positions[index], self.world[sprite.node], self.detail);
+            }
+        }
     }
 
     /// Seeds the random source (transition delays), for reproducible runs.
@@ -840,8 +872,14 @@ impl Character {
     }
 
     fn area_contains(&self, index: usize, at: Vec2) -> bool {
-        self.file.hit_areas[index].contains(at, &self.world, &self.positions, |sprite| {
-            self.file.sprites[sprite].indices.as_slice()
+        self.file.hit_areas[index].contains(at, &self.world, |sprite| {
+            match (&self.file.sprites[sprite].look, &self.shapes[sprite]) {
+                (Look::Shape(_), Some(shape)) => shape.meshes(),
+                (Look::Image { mesh, .. }, _) => {
+                    vec![(&self.positions[sprite], &mesh.indices)]
+                }
+                (Look::Shape(_), None) => Vec::new(),
+            }
         })
     }
 
@@ -1150,6 +1188,7 @@ impl Character {
                 moving |= body.step(def, positions, self.host_position, dt);
             }
         }
+        self.outline_shapes();
         moving
     }
 
@@ -1239,22 +1278,65 @@ impl Character {
                 }
             }
         }
+        self.outline_shapes();
     }
 
-    /// What to draw this frame, back to front.
-    pub fn draw_list(&self) -> DrawList<'_> {
-        DrawList {
-            file: &self.file,
-            positions: &self.positions,
-            items: self
-                .order
-                .iter()
-                .map(|&sprite| DrawItem {
-                    sprite,
-                    positions: &self.positions[sprite],
-                    opacity: self.world_opacity[self.file.sprites[sprite].node],
-                })
-                .collect(),
+    /// A sprite's deformed vertices, or the points of a shape's path, this
+    /// frame, in character pixels.
+    pub fn positions(&self, sprite: usize) -> &[Vec2] {
+        &self.positions[sprite]
+    }
+
+    /// What to draw this frame, back to front, with `transform` from character
+    /// pixels to those of the target. The target mixes colors in
+    /// [`File::blend_space`].
+    pub fn items(&self, transform: Affine2) -> Vec<Item<'_>> {
+        // What a sprite is made of, back to front.
+        let parts = |index: usize| -> Vec<Item<'_>> {
+            match (&self.file.sprites[index].look, &self.shapes[index]) {
+                (Look::Image { texture, mesh }, _) => vec![Item::Mesh {
+                    mesh,
+                    positions: &self.positions[index],
+                    paint: Paint::Image(&self.file.textures[*texture]),
+                    transform,
+                    style: Style::default(),
+                }],
+                (Look::Shape(def), Some(state)) => state.items(def, transform),
+                (Look::Shape(_), None) => Vec::new(),
+            }
+        };
+        let mut last: Option<(&Clip, Arc<render::Clip<'_>>)> = None;
+        let mut items = Vec::with_capacity(self.order.len());
+        for &index in &self.order {
+            let def = &self.file.sprites[index];
+            let clip = def.clip.as_ref().map(|clip| match &last {
+                Some((of, made)) if *of == clip => Arc::clone(made),
+                _ => {
+                    let made = Arc::new(render::Clip {
+                        masks: clip.masks.iter().flat_map(|&mask| parts(mask)).collect(),
+                        invert: clip.invert,
+                    });
+                    last = Some((clip, Arc::clone(&made)));
+                    made
+                }
+            });
+            let style = Style {
+                opacity: self.world_opacity[def.node],
+                blend: def.blend_mode,
+                clip,
+            };
+            let mut parts = parts(index);
+            // Fill and stroke fade and blend as one; opaque ones need no group.
+            let as_one = style.opacity < 1.0 || style.blend != BlendMode::Normal;
+            if parts.len() > 1 && as_one {
+                items.push(Item::Group {
+                    items: parts,
+                    style,
+                });
+            } else {
+                items.extend(parts.drain(..).map(|part| part.styled(style.clone())));
+            }
         }
+        items
     }
 }

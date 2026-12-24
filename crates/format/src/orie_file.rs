@@ -17,6 +17,7 @@
 //! indices stay valid) and drops its whole subtree the same way.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use crate::FormatError;
 use crate::codec::{Reader, Writer};
@@ -27,7 +28,7 @@ use crate::schema::{FieldValue, Value};
 use crate::types::Kind;
 
 pub const MAGIC: [u8; 4] = *b"ORIE";
-pub const MAJOR: u16 = 1;
+pub const MAJOR: u16 = 2;
 pub const MINOR: u16 = 0;
 const CHUNK_ALIGN: usize = 64;
 
@@ -87,6 +88,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, FormatError> {
     let chunk_count = r.u32()?;
     let mut document = Document::default();
     let mut structure = None;
+    let mut textures = Vec::new();
     for _ in 0..chunk_count {
         let fourcc: [u8; 4] = r.take(4)?.try_into().expect("4 bytes");
         let offset = r.u32()? as usize;
@@ -98,11 +100,15 @@ pub fn read(bytes: &[u8]) -> Result<Document, FormatError> {
             META => document.meta = read_meta(data)?,
             STRC => structure = Some(data),
             BUFF => document.buffer = data.to_vec(),
-            TEXR => document.textures.push(ktx2::decode(data)?),
+            TEXR => textures.push(data),
             _ => {} // a chunk from a newer minor version
         }
     }
     document.objects = read_structure(structure.ok_or(FormatError::Malformed("no STRC chunk"))?)?;
+    let space = document.blend_space();
+    for data in textures {
+        document.textures.push(Arc::new(ktx2::decode(data, space)?));
+    }
     document.validate()?;
     Ok(document)
 }

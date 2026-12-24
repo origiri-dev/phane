@@ -8,11 +8,22 @@
 //! file. [`Document::validate`] checks every reference and range, so code that
 //! holds a validated document can index without further checks.
 
+use std::sync::Arc;
+
 use glam::Vec2;
+use laminis_render::{Image, Path, Verb};
 
 use crate::FormatError;
 use crate::schema::{REGISTRY, Role, Value};
 use crate::types::*;
+
+/// A path's steps by their number in `Shape::verbs`.
+pub(crate) const VERBS: [(Verb, u8); 4] = [
+    (Verb::Move, 0),
+    (Verb::Line, 1),
+    (Verb::Cubic, 2),
+    (Verb::Close, 3),
+];
 
 /// Index of an object in [`Document::objects`].
 pub type ObjectIndex = u32;
@@ -24,8 +35,9 @@ pub struct Document {
     pub objects: Vec<Object>,
     /// Every accessor's bytes, each accessor starting on a 16-byte boundary.
     pub buffer: Vec<u8>,
-    /// One image per `Texture` object, in the order those objects appear.
-    pub textures: Vec<TextureImage>,
+    /// One image per `Texture` object, in the order those objects appear,
+    /// prepared for the character's blend space.
+    pub textures: Vec<Arc<Image>>,
 }
 
 /// Who made the character and under what terms.
@@ -43,62 +55,15 @@ pub struct Object {
     pub kind: Kind,
 }
 
-/// A decoded texture: premultiplied RGBA8, sRGB-encoded, with its mip chain.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TextureImage {
-    pub width: u32,
-    pub height: u32,
-    /// Level 0 first; each level is `max(1, w >> i) * max(1, h >> i) * 4` bytes.
-    pub levels: Vec<Vec<u8>>,
-}
-
-impl TextureImage {
-    /// Builds a texture from straight-alpha RGBA8 pixels: premultiplies them and
-    /// generates every mip level down to 1x1 with a 2x2 box filter.
-    pub fn from_straight_rgba8(width: u32, height: u32, pixels: &[u8]) -> Self {
-        assert_eq!(pixels.len(), (width * height * 4) as usize);
-        let mut base = pixels.to_vec();
-        for px in base.as_chunks_mut::<4>().0 {
-            let a = u16::from(px[3]);
-            for c in &mut px[..3] {
-                *c = ((u16::from(*c) * a + 127) / 255) as u8;
-            }
-        }
-        let mut levels = vec![base];
-        let (mut w, mut h) = (width, height);
-        while w > 1 || h > 1 {
-            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-            let prev = levels.last().expect("level 0 exists");
-            let mut next = vec![0u8; (nw * nh * 4) as usize];
-            for y in 0..nh {
-                for x in 0..nw {
-                    for c in 0..4 {
-                        let mut sum = 0u32;
-                        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                            let sx = (x * 2 + dx).min(w - 1);
-                            let sy = (y * 2 + dy).min(h - 1);
-                            sum += u32::from(prev[((sy * w + sx) * 4 + c) as usize]);
-                        }
-                        next[((y * nw + x) * 4 + c) as usize] = ((sum + 2) / 4) as u8;
-                    }
-                }
-            }
-            levels.push(next);
-            (w, h) = (nw, nh);
-        }
-        Self {
-            width,
-            height,
-            levels,
-        }
-    }
-
-    pub fn level_size(&self, level: usize) -> (u32, u32) {
-        ((self.width >> level).max(1), (self.height >> level).max(1))
-    }
-}
-
 impl Document {
+    /// The space the character's colors are mixed in.
+    pub fn blend_space(&self) -> BlendSpace {
+        match self.objects.first().map(|o| &o.kind) {
+            Some(Kind::Character(character)) => character.blend_space,
+            _ => BlendSpace::default(),
+        }
+    }
+
     pub fn object(&self, index: ObjectIndex) -> &Object {
         &self.objects[index as usize]
     }
@@ -180,6 +145,15 @@ impl Document {
         document
     }
 
+    /// A shape's path in its own space; `None` if its steps and points do not fit.
+    pub fn path(&self, shape: &Shape) -> Option<Path> {
+        let verbs = self.accessor_bytes(shape.verbs).iter().map(|&id| {
+            let known = VERBS.iter().find(|(_, of)| *of == id);
+            known.map(|(verb, _)| *verb)
+        });
+        Path::from_parts(verbs.collect::<Option<_>>()?, self.read_vec2(shape.points))
+    }
+
     /// The index of the `Texture` object's image in [`Document::textures`].
     pub fn texture_slot(&self, texture: ObjectIndex) -> usize {
         self.objects[..texture as usize]
@@ -209,6 +183,12 @@ impl Document {
             return Err(invalid(
                 0,
                 "Texture objects and texture images differ in number".into(),
+            ));
+        }
+        if self.textures.iter().any(|t| t.space() != self.blend_space()) {
+            return Err(invalid(
+                0,
+                "a texture is prepared for another blend space".into(),
             ));
         }
 
@@ -303,8 +283,30 @@ impl Document {
         }
 
         // Rules relating values to each other.
+        let skins = |parent: usize| {
+            self.objects
+                .iter()
+                .filter(|o| {
+                    o.parent == Some(parent as ObjectIndex) && matches!(o.kind, Kind::Skin(_))
+                })
+                .count()
+        };
         for (index, object) in self.objects.iter().enumerate() {
             match &object.kind {
+                Kind::Shape(s) => {
+                    if self.path(s).is_none() {
+                        return Err(invalid(
+                            index,
+                            "a path begins with a move and uses exactly its points".into(),
+                        ));
+                    }
+                    if !(s.stroke_width >= 0.0 && s.stroke_width.is_finite()) {
+                        return Err(invalid(index, "a stroke width is 0 or more".into()));
+                    }
+                    if skins(index) > 1 {
+                        return Err(invalid(index, "a shape has at most one Skin".into()));
+                    }
+                }
                 Kind::Sprite(s) => {
                     let children = |f: fn(&Kind) -> bool| {
                         self.objects
@@ -312,7 +314,7 @@ impl Document {
                             .filter(|o| o.parent == Some(index as ObjectIndex) && f(&o.kind))
                             .count()
                     };
-                    if children(|k| matches!(k, Kind::Skin(_))) > 1
+                    if skins(index) > 1
                         || children(|k| matches!(k, Kind::SoftBody(_))) > 1
                     {
                         return Err(invalid(
@@ -353,7 +355,7 @@ impl Document {
                 Kind::Track(t) => {
                     let target = &self.objects[t.target as usize].kind;
                     let animatable = if t.property == crate::keys::prop::VERTEX_OFFSETS {
-                        matches!(target, Kind::Sprite(_))
+                        target.moved_points().is_some()
                     } else {
                         target
                             .fields()
@@ -388,37 +390,37 @@ impl Document {
                     let Kind::Track(t) = &self.objects[parent as usize].kind else {
                         unreachable!("parent types are checked above");
                     };
-                    let Kind::Sprite(sprite) = &self.objects[t.target as usize].kind else {
+                    let Some(points) = self.objects[t.target as usize].kind.moved_points() else {
                         return Err(invalid(
                             index,
-                            "a KeyDeform must animate a sprite's vertex_offsets".into(),
+                            "a KeyDeform must animate vertex_offsets".into(),
                         ));
                     };
                     if t.property != crate::keys::prop::VERTEX_OFFSETS {
                         return Err(invalid(
                             index,
-                            "a KeyDeform must animate a sprite's vertex_offsets".into(),
+                            "a KeyDeform must animate vertex_offsets".into(),
                         ));
                     }
-                    if self.accessor(k.offsets).count != self.accessor(sprite.positions).count {
+                    if self.accessor(k.offsets).count != self.accessor(points).count {
                         return Err(invalid(
                             index,
-                            "a KeyDeform needs one offset per vertex".into(),
+                            "a KeyDeform needs one offset per vertex or path point".into(),
                         ));
                     }
                 }
                 Kind::Skin(skin) => {
                     let parent = object.parent.expect("checked above");
-                    let Kind::Sprite(sprite) = &self.objects[parent as usize].kind else {
+                    let Some(points) = self.objects[parent as usize].kind.moved_points() else {
                         unreachable!("parent types are checked above");
                     };
-                    let vertices = self.accessor(sprite.positions).count;
+                    let vertices = self.accessor(points).count;
                     if self.accessor(skin.bone_indices).count != vertices
                         || self.accessor(skin.weights).count != vertices
                     {
                         return Err(invalid(
                             index,
-                            "a skin needs bone indices and weights for every vertex".into(),
+                            "a skin needs bone indices and weights for every vertex or path point".into(),
                         ));
                     }
                     let bones = self
@@ -445,7 +447,7 @@ impl Document {
                 Kind::ClipMask(mask) => {
                     let parent = object.parent.expect("checked above");
                     if mask.source == parent {
-                        return Err(invalid(index, "a sprite cannot clip itself".into()));
+                        return Err(invalid(index, "nothing can clip itself".into()));
                     }
                     let differs = self.objects.iter().any(|o| {
                         o.parent == Some(parent)
@@ -454,7 +456,7 @@ impl Document {
                     if differs {
                         return Err(invalid(
                             index,
-                            "a sprite's clip masks must agree on `invert`".into(),
+                            "clip masks on one object must agree on `invert`".into(),
                         ));
                     }
                 }
@@ -466,13 +468,13 @@ impl Document {
                         ),
                         HitShape::Mesh => matches!(
                             self.objects.get(area.mesh as usize).map(|o| &o.kind),
-                            Some(Kind::Sprite(_))
+                            Some(Kind::Sprite(_) | Kind::Shape(_))
                         ),
                     };
                     if !ok {
                         return Err(invalid(
                             index,
-                            "a polygon hit area needs 3 or more points; a mesh one, a sprite"
+                            "a polygon hit area needs 3 or more points; a mesh one, a sprite or shape"
                                 .into(),
                         ));
                     }

@@ -24,6 +24,11 @@ impl AppPaths {
         std::fs::create_dir_all(&self.config_dir)
     }
 
+    /// What the user chose.
+    pub fn settings_path(&self) -> PathBuf {
+        self.config_dir.join("settings.json")
+    }
+
     /// The user's keymap.
     pub fn keymap_path(&self) -> PathBuf {
         self.config_dir.join("keymap.json")

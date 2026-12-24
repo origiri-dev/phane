@@ -1,14 +1,23 @@
-//! Animation timeline helpers: listing animations, sampling keys for edit
-//! overlays, recording `KeyFloat` / `KeyDeform` keyframes, and updating
-//! interpolation.
+//! Animations of a [`Project`]: finding them, sampling them, and keeping
+//! their tracks in step with `origiri-keyframes`, which edits the keys.
+//!
+//! The project's nodes are the only copy of the keys. [`groups`] shows an
+//! animation to the key frame editor, [`apply_edit`] writes an edit back.
+//! Values between keys come from `orie_runtime::curve`, the evaluator the
+//! character plays with, so a pose is the same while editing and playing.
+
+use std::collections::HashMap;
 
 use glam::Vec2;
 use orie_format::{
-    AccessorData, Animation, Interpolation, KeyDeform, KeyFloat, KeyFrame, Kind, LoopMode,
-    Project, ProjectNode, SplitFile, Sprite, Track,
+    AccessorData, Animation, EventTrack, HandleMode, Interpolation, KeyDeform, KeyEvent, KeyFloat,
+    KeyFrame, Kind, LoopMode, NodeProps, Project, ProjectNode, SplitFile, Shape, Sprite, Track,
 };
+use orie_runtime::curve::{DeformCurve, FloatCurve};
+use origiri_keyframes as keyframes;
 
-const KEY_TIME_EPS: f32 = 1e-3;
+/// The property a deform track animates.
+const VERTEX_OFFSETS: &str = "vertex_offsets";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnimationEntry {
@@ -18,48 +27,6 @@ pub struct AnimationEntry {
     pub duration: f32,
     pub loop_mode: LoopMode,
     pub fps: f32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct KeyMarker {
-    pub key_index: usize,
-    pub time: f32,
-    pub fraction: f32,
-    pub interpolation: Interpolation,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TrackRow {
-    pub track_index: usize,
-    pub label: String,
-    pub is_deform: bool,
-    pub keys: Vec<KeyMarker>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SelectedKeyInfo {
-    pub track_index: usize,
-    pub key_index: usize,
-    pub track_label: String,
-    pub time: f32,
-    pub interpolation: Interpolation,
-    pub float_value: Option<f32>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TimelineSnapshot {
-    pub animations: Vec<AnimationEntry>,
-    pub active_index: Option<usize>,
-    pub active_runtime_index: Option<usize>,
-    pub duration: f32,
-    pub loop_mode: LoopMode,
-    pub fps: f32,
-    pub playhead: f32,
-    pub playing: bool,
-    pub auto_key: bool,
-    pub deform_mode: bool,
-    pub tracks: Vec<TrackRow>,
-    pub selected_key: Option<SelectedKeyInfo>,
 }
 
 /// Lists all split-file animations in `project.files`, together with their
@@ -95,70 +62,6 @@ fn count_animations(node: &ProjectNode) -> usize {
     self_count + node.children.iter().map(count_animations).sum::<usize>()
 }
 
-/// Builds the UI-ready track rows for an animation root node.
-pub fn track_rows(anim_node: &ProjectNode, duration: f32) -> Vec<TrackRow> {
-    let span = duration.max(0.001);
-    let mut rows = Vec::new();
-    for (track_index, child) in anim_node.children.iter().enumerate() {
-        if !matches!(child.kind, Kind::Track(_)) {
-            continue;
-        }
-        let target = child.get_ref(Track::KEY_TARGET).unwrap_or("?");
-        let prop = child.get_property_name(Track::KEY_PROPERTY).unwrap_or("?");
-        let is_deform = prop == "vertex_offsets";
-        let mut keys = Vec::new();
-        for (key_index, key_node) in child.children.iter().enumerate() {
-            let kf = match &key_node.kind {
-                Kind::KeyFloat(k) => Some(&k.key),
-                Kind::KeyDeform(k) => Some(&k.key),
-                _ => None,
-            };
-            if let Some(kf) = kf {
-                keys.push(KeyMarker {
-                    key_index,
-                    time: kf.time,
-                    fraction: (kf.time / span).clamp(0.0, 1.0),
-                    interpolation: kf.interpolation,
-                });
-            }
-        }
-        rows.push(TrackRow {
-            track_index,
-            label: format!("{target} · {prop}"),
-            is_deform,
-            keys,
-        });
-    }
-    rows
-}
-
-pub fn selected_key_info(
-    anim_node: &ProjectNode,
-    track_index: usize,
-    key_index: usize,
-) -> Option<SelectedKeyInfo> {
-    let track = anim_node.children.get(track_index)?;
-    if !matches!(track.kind, Kind::Track(_)) {
-        return None;
-    }
-    let key_node = track.children.get(key_index)?;
-    let target = track.get_ref(Track::KEY_TARGET).unwrap_or("?");
-    let prop = track.get_property_name(Track::KEY_PROPERTY).unwrap_or("?");
-    let (kf, float_value) = match &key_node.kind {
-        Kind::KeyFloat(k) => (&k.key, Some(k.value)),
-        Kind::KeyDeform(k) => (&k.key, None),
-        _ => return None,
-    };
-    Some(SelectedKeyInfo {
-        track_index,
-        key_index,
-        track_label: format!("{target} · {prop}"),
-        time: kf.time,
-        interpolation: kf.interpolation,
-        float_value,
-    })
-}
-
 /// Creates a new split animation file with a unique path and ID.
 pub fn make_new_animation(project: &Project, base_name: &str) -> SplitFile {
     let id = project.generate_id(base_name);
@@ -180,305 +83,772 @@ pub fn make_new_animation(project: &Project, base_name: &str) -> SplitFile {
     SplitFile { path, root }
 }
 
-/// Inserts or updates a `KeyFloat` on `anim_node` for `(target_id, property_name)` at `time`.
-pub fn upsert_float_key(
-    anim_node: &mut ProjectNode,
-    target_id: &str,
-    property_name: &str,
-    time: f32,
-    value: f32,
-) -> (usize, usize) {
-    let time = time.max(0.0);
-    let track_index = find_or_create_track(anim_node, target_id, property_name);
-    let track = &mut anim_node.children[track_index];
-
-    if let Some(existing) = track.children.iter().position(|k| match &k.kind {
-        Kind::KeyFloat(kf) => (kf.key.time - time).abs() <= KEY_TIME_EPS,
-        _ => false,
-    }) {
-        if let Kind::KeyFloat(kf) = &mut track.children[existing].kind {
-            kf.value = value;
-        }
-        return (track_index, existing);
-    }
-
-    let key = ProjectNode::new(
-        "",
-        "",
-        Kind::KeyFloat(KeyFloat {
-            key: KeyFrame {
-                time,
-                interpolation: Interpolation::Linear,
-                ..KeyFrame::default()
-            },
-            value,
-        }),
-    );
-    let insert_at = track
-        .children
-        .iter()
-        .position(|k| key_time(k).is_some_and(|t| t > time))
-        .unwrap_or(track.children.len());
-    track.children.insert(insert_at, key);
-    (track_index, insert_at)
+/// The `.bin` file a drawn object's points are kept in.
+pub fn points_bin_file(node: &ProjectNode) -> String {
+    node.get_accessor(Sprite::KEY_POSITIONS)
+        .or_else(|| node.get_accessor(Shape::KEY_POINTS))
+        .map(|a| a.file.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("meshes/{}.bin", node.id))
 }
 
-/// Inserts or updates a `KeyDeform` offset array on `anim_node` for `sprite_id` at `time`.
-pub fn upsert_deform_key(
-    anim_node: &mut ProjectNode,
-    sprite_id: &str,
+// ----- sampling ------------------------------------------------------------
+
+/// The curves of one animation.
+#[derive(Debug, Default)]
+pub struct Curves {
+    /// By target ID, then property name.
+    numbers: HashMap<String, HashMap<String, FloatCurve>>,
+    /// By sprite ID.
+    deforms: HashMap<String, DeformCurve>,
+}
+
+impl Curves {
+    pub fn new(animation: &ProjectNode) -> Self {
+        let mut curves = Self::default();
+        for track in &animation.children {
+            let Some((target, property)) = track_target(track) else {
+                continue;
+            };
+            if property == VERTEX_OFFSETS {
+                curves
+                    .deforms
+                    .insert(target.to_string(), deform_curve(track));
+            } else {
+                curves
+                    .numbers
+                    .entry(target.to_string())
+                    .or_default()
+                    .insert(property.to_string(), float_curve(track));
+            }
+        }
+        curves
+    }
+
+    /// Replaces the properties of `target` that are animated with their
+    /// values at `time`.
+    pub fn pose(&self, target: &str, time: f32, props: &mut NodeProps) {
+        let Some(curves) = self.numbers.get(target) else {
+            return;
+        };
+        for (name, value) in transform_props(props) {
+            if let Some(sample) = curves.get(name).and_then(|c| c.sample(time)) {
+                *value = sample;
+            }
+        }
+    }
+
+    /// The offset of each vertex of `sprite` at `time`.
+    pub fn deform(&self, sprite: &str, vertex_count: usize, time: f32) -> Vec<Vec2> {
+        let mut out = vec![Vec2::ZERO; vertex_count];
+        if let Some(curve) = self.deforms.get(sprite) {
+            curve.accumulate(time, 1.0, &mut out);
+        }
+        out
+    }
+}
+
+/// The properties a node's transform is keyed as, by their names in tracks.
+pub fn transform_props(props: &mut NodeProps) -> [(&'static str, &mut f32); 6] {
+    [
+        ("x", &mut props.x),
+        ("y", &mut props.y),
+        ("rotation", &mut props.rotation),
+        ("scale_x", &mut props.scale_x),
+        ("scale_y", &mut props.scale_y),
+        ("opacity", &mut props.opacity),
+    ]
+}
+
+fn float_curve(track: &ProjectNode) -> FloatCurve {
+    FloatCurve::new(track.children.iter().filter_map(|k| match k.kind {
+        Kind::KeyFloat(key) => Some(key),
+        _ => None,
+    }))
+}
+
+fn deform_curve(track: &ProjectNode) -> DeformCurve {
+    DeformCurve::new(track.children.iter().filter_map(|k| match &k.kind {
+        Kind::KeyDeform(key) => Some((
+            key.clone(),
+            k.get_accessor(KeyDeform::KEY_OFFSETS)?.as_vec2(),
+        )),
+        _ => None,
+    }))
+}
+
+// ----- the project's tracks as the key frame editor sees them ---------------
+
+/// The object and property a `Track` animates.
+fn track_target(track: &ProjectNode) -> Option<(&str, &str)> {
+    matches!(track.kind, Kind::Track(_)).then(|| {
+        (
+            track.get_ref(Track::KEY_TARGET).unwrap_or_default(),
+            track
+                .get_property_name(Track::KEY_PROPERTY)
+                .unwrap_or_default(),
+        )
+    })
+}
+
+/// The tracks of an animation, grouped by the object they animate; event
+/// tracks come last.
+pub fn groups(project: &Project, animation: &ProjectNode) -> Vec<keyframes::Group> {
+    let mut groups: Vec<keyframes::Group> = Vec::new();
+    let mut events = Vec::new();
+    for node in &animation.children {
+        let Some(track) = editor_track(node) else {
+            continue;
+        };
+        let Some((target, _)) = track_target(node) else {
+            events.push(track);
+            continue;
+        };
+        match groups.iter_mut().find(|g| g.id == target) {
+            Some(group) => group.tracks.push(track),
+            None => groups.push(keyframes::Group {
+                id: target.to_string(),
+                label: project
+                    .find(target)
+                    .map(|n| &n.name)
+                    .filter(|name| !name.is_empty())
+                    .map_or_else(|| target.to_string(), Clone::clone),
+                tracks: vec![track],
+            }),
+        }
+    }
+    if !events.is_empty() {
+        groups.push(keyframes::Group {
+            // Not an ID an object can have.
+            id: String::new(),
+            label: "Events".into(),
+            tracks: events,
+        });
+    }
+    groups
+}
+
+fn editor_track(node: &ProjectNode) -> Option<keyframes::Track> {
+    let (label, kind, color) = match (&node.kind, track_target(node)) {
+        (Kind::EventTrack(_), _) => ("Events", keyframes::TrackKind::Event, 0),
+        (_, Some((_, VERTEX_OFFSETS))) => ("Deform", keyframes::TrackKind::Progress, 3),
+        (_, Some((_, property))) => {
+            let (label, color) = match property {
+                "x" => ("X", 1),
+                "y" => ("Y", 2),
+                "rotation" => ("Rotation (°)", 3),
+                "scale_x" => ("Scale X", 1),
+                "scale_y" => ("Scale Y", 2),
+                "opacity" => ("Opacity", 0),
+                other => (other, 0),
+            };
+            (label, keyframes::TrackKind::Number, color)
+        }
+        _ => return None,
+    };
+    Some(keyframes::Track {
+        id: node.id.clone(),
+        label: label.to_string(),
+        kind,
+        color,
+        keys: editor_keys(node),
+    })
+}
+
+/// What a stored value is multiplied by to be shown: angles are stored in
+/// radians and read in degrees.
+fn shown_scale(track: &ProjectNode) -> f64 {
+    match track_target(track) {
+        Some((_, "rotation")) => 1f64.to_degrees(),
+        _ => 1.0,
+    }
+}
+
+fn editor_keys(track: &ProjectNode) -> Vec<keyframes::Key> {
+    let scale = shown_scale(track);
+    let mut keys: Vec<keyframes::Key> = Vec::new();
+    // The curve of the segment before, with the length it had to assume.
+    let mut eases: Vec<[f64; 4]> = Vec::new();
+    for node in &track.children {
+        let mut key = keyframes::Key::new(&node.id, 0.0, 0.0);
+        match &node.kind {
+            Kind::KeyFloat(k) => {
+                key.time = k.key.time.into();
+                key.value = f64::from(k.value) * scale;
+                key.interpolation = shown_interpolation(k.interpolation);
+                key.handles = match k.handles {
+                    HandleMode::Auto => keyframes::HandleMode::Auto,
+                    HandleMode::Aligned => keyframes::HandleMode::Aligned,
+                    HandleMode::Free => keyframes::HandleMode::Free,
+                };
+                key.handle_in = keyframes::Handle {
+                    time: k.in_time.into(),
+                    value: f64::from(k.in_value) * scale,
+                };
+                key.handle_out = keyframes::Handle {
+                    time: k.out_time.into(),
+                    value: f64::from(k.out_value) * scale,
+                };
+            }
+            Kind::KeyDeform(k) => {
+                key.time = k.key.time.into();
+                key.value = keys.len() as f64;
+                key.interpolation = shown_interpolation(k.interpolation);
+                key.handles = keyframes::HandleMode::Free;
+                eases.push([k.ease_x1, k.ease_y1, k.ease_x2, k.ease_y2].map(f64::from));
+            }
+            Kind::KeyEvent(k) => key.time = k.key.time.into(),
+            _ => continue,
+        }
+        keys.push(key);
+    }
+    // Progress curves, as handles over each segment.
+    for (n, [x1, y1, x2, y2]) in eases.into_iter().enumerate() {
+        if n + 1 < keys.len() {
+            let dt = keys[n + 1].time - keys[n].time;
+            keys[n].handle_out = keyframes::Handle {
+                time: x1 * dt,
+                value: y1,
+            };
+            keys[n + 1].handle_in = keyframes::Handle {
+                time: (x2 - 1.0) * dt,
+                value: y2 - 1.0,
+            };
+        }
+    }
+    keys
+}
+
+fn shown_interpolation(interpolation: Interpolation) -> keyframes::Interpolation {
+    match interpolation {
+        Interpolation::Hold => keyframes::Interpolation::Hold,
+        Interpolation::Linear => keyframes::Interpolation::Linear,
+        Interpolation::Bezier => keyframes::Interpolation::Bezier,
+    }
+}
+
+fn stored_interpolation(interpolation: keyframes::Interpolation) -> Interpolation {
+    match interpolation {
+        keyframes::Interpolation::Hold => Interpolation::Hold,
+        keyframes::Interpolation::Linear => Interpolation::Linear,
+        keyframes::Interpolation::Bezier => Interpolation::Bezier,
+    }
+}
+
+/// Makes a track's keys what an edit says: moved, reordered or removed. A
+/// track without keys left is removed too.
+pub fn apply_edit(animation: &mut ProjectNode, edit: &keyframes::TrackEdit) {
+    let Some(at) = animation.children.iter().position(|t| t.id == edit.track) else {
+        return;
+    };
+    write_keys(&mut animation.children[at], &edit.keys);
+    if animation.children[at].children.is_empty() {
+        animation.children.remove(at);
+    }
+}
+
+fn write_keys(track: &mut ProjectNode, keys: &[keyframes::Key]) {
+    let scale = shown_scale(track);
+    let shown = editor_keys(track);
+    let mut nodes = std::mem::take(&mut track.children);
+    for (n, key) in keys.iter().enumerate() {
+        let Some(at) = nodes.iter().position(|node| node.id == key.id) else {
+            continue;
+        };
+        let mut node = nodes.remove(at);
+        let next = keys.get(n + 1);
+        // A key that did not change keeps its exact numbers; converting them
+        // back and forth would touch files the user did not.
+        let unchanged = shown.iter().position(|k| k == key).is_some_and(|at| {
+            let after = |keys: &[keyframes::Key], n: usize| keys.get(n + 1).cloned();
+            !matches!(node.kind, Kind::KeyDeform(_)) || after(&shown, at) == next.cloned()
+        });
+        if !unchanged {
+            write_key(&mut node.kind, key, next, scale);
+        }
+        track.children.push(node);
+    }
+    // What is left is deleted, except nodes this version does not know.
+    nodes.retain(|n| matches!(n.kind, Kind::Unknown(_)));
+    track.children.append(&mut nodes);
+}
+
+fn write_key(kind: &mut Kind, key: &keyframes::Key, next: Option<&keyframes::Key>, scale: f64) {
+    let time = KeyFrame {
+        time: key.time as f32,
+    };
+    match kind {
+        Kind::KeyFloat(k) => {
+            *k = KeyFloat {
+                key: time,
+                value: (key.value / scale) as f32,
+                interpolation: stored_interpolation(key.interpolation),
+                in_time: key.handle_in.time as f32,
+                in_value: (key.handle_in.value / scale) as f32,
+                out_time: key.handle_out.time as f32,
+                out_value: (key.handle_out.value / scale) as f32,
+                handles: match key.handles {
+                    keyframes::HandleMode::Auto => HandleMode::Auto,
+                    keyframes::HandleMode::Aligned => HandleMode::Aligned,
+                    keyframes::HandleMode::Free => HandleMode::Free,
+                },
+            };
+        }
+        Kind::KeyDeform(k) => {
+            k.key = time;
+            k.interpolation = stored_interpolation(key.interpolation);
+            // The last key keeps the curve it had: another key may follow.
+            if let Some(next) = next.filter(|next| next.time > key.time) {
+                let dt = next.time - key.time;
+                k.ease_x1 = (key.handle_out.time / dt) as f32;
+                k.ease_y1 = key.handle_out.value as f32;
+                k.ease_x2 = (1.0 + next.handle_in.time / dt) as f32;
+                k.ease_y2 = (1.0 + next.handle_in.value) as f32;
+            }
+        }
+        Kind::KeyEvent(k) => k.key = time,
+        _ => {}
+    }
+}
+
+/// Recomputes what depends on neighbors after keys were added here.
+fn settle(track: &mut ProjectNode) {
+    track
+        .children
+        .sort_by(|a, b| key_time(a).total_cmp(&key_time(b)));
+    if let Some(mut shown) = editor_track(track)
+        && shown.kind == keyframes::TrackKind::Number
+    {
+        let shape = shown.clone();
+        keyframes::settle(&mut shown, &shape);
+        write_keys(track, &shown.keys);
+    }
+}
+
+fn key_time(node: &ProjectNode) -> f32 {
+    match &node.kind {
+        Kind::KeyFloat(k) => k.key.time,
+        Kind::KeyDeform(k) => k.key.time,
+        Kind::KeyEvent(k) => k.key.time,
+        _ => f32::MAX,
+    }
+}
+
+// ----- adding keys ---------------------------------------------------------
+
+fn same_time(a: f32, b: f32) -> bool {
+    f64::from((a - b).abs()) < keyframes::SAME_TIME
+}
+
+/// The key of `track` at `time`.
+fn key_at(track: &ProjectNode, time: f32) -> Option<usize> {
+    track
+        .children
+        .iter()
+        .position(|k| same_time(key_time(k), time))
+}
+
+/// How a key added at `time` goes on: like the one before it.
+fn interpolation_at(track: &ProjectNode, time: f32) -> Interpolation {
+    let of = |node: &ProjectNode| match &node.kind {
+        Kind::KeyFloat(k) => Some(k.interpolation),
+        Kind::KeyDeform(k) => Some(k.interpolation),
+        _ => None,
+    };
+    track
+        .children
+        .iter()
+        .filter(|k| key_time(k) <= time)
+        .max_by(|a, b| key_time(a).total_cmp(&key_time(b)))
+        .or(track.children.first())
+        .and_then(of)
+        .unwrap_or_default()
+}
+
+fn track_index(project: &mut Project, file: usize, target: &str, property: &str) -> usize {
+    let tracks = &project.files[file].root.children;
+    if let Some(at) = tracks
+        .iter()
+        .position(|t| track_target(t) == Some((target, property)))
+    {
+        return at;
+    }
+    let mut track = ProjectNode::new(
+        project.generate_id("track"),
+        "",
+        Kind::Track(Track::default()),
+    );
+    track.set_ref(Track::KEY_TARGET, target);
+    track.set_property_name(Track::KEY_PROPERTY, property);
+    let tracks = &mut project.files[file].root.children;
+    tracks.push(track);
+    tracks.len() - 1
+}
+
+fn event_track_index(project: &mut Project, file: usize) -> usize {
+    let is_event_track = |t: &ProjectNode| matches!(t.kind, Kind::EventTrack(_));
+    if let Some(at) = project.files[file]
+        .root
+        .children
+        .iter()
+        .position(is_event_track)
+    {
+        return at;
+    }
+    let track = ProjectNode::new(
+        project.generate_id("track"),
+        "",
+        Kind::EventTrack(EventTrack {}),
+    );
+    let tracks = &mut project.files[file].root.children;
+    tracks.push(track);
+    tracks.len() - 1
+}
+
+/// Puts `key` on a track, in place of one at the same time. Returns its ID.
+fn put_key(project: &mut Project, file: usize, track: usize, mut key: ProjectNode) -> String {
+    key.id = project.generate_id("key");
+    let id = key.id.clone();
+    let track = &mut project.files[file].root.children[track];
+    let time = key_time(&key);
+    track.children.retain(|k| !same_time(key_time(k), time));
+    track.children.push(key);
+    settle(track);
+    id
+}
+
+/// Sets `target`'s `property` to `value` at `time`, adding a key when there
+/// is none. Returns the key's ID.
+pub fn set_number(
+    project: &mut Project,
+    file: usize,
+    target: &str,
+    property: &str,
+    time: f32,
+    value: f32,
+) -> String {
+    let at = track_index(project, file, target, property);
+    let track = &mut project.files[file].root.children[at];
+    if let Some(existing) = key_at(track, time) {
+        let node = &mut track.children[existing];
+        let id = node.id.clone();
+        if let Kind::KeyFloat(k) = &mut node.kind {
+            k.value = value;
+        }
+        settle(track);
+        return id;
+    }
+    let key = KeyFloat {
+        key: KeyFrame { time },
+        value,
+        interpolation: interpolation_at(track, time),
+        ..KeyFloat::default()
+    };
+    put_key(
+        project,
+        file,
+        at,
+        ProjectNode::new("", "", Kind::KeyFloat(key)),
+    )
+}
+
+/// Sets the vertex offsets of `sprite` at `time`, adding a key when there is
+/// none. Returns the key's ID.
+pub fn set_deform(
+    project: &mut Project,
+    file: usize,
+    sprite: &str,
     bin_file: &str,
     time: f32,
     offsets: &[Vec2],
-) -> (usize, usize) {
-    let time = time.max(0.0);
-    let track_index = find_or_create_track(anim_node, sprite_id, "vertex_offsets");
-    let track = &mut anim_node.children[track_index];
-
-    if let Some(existing) = track.children.iter().position(|k| match &k.kind {
-        Kind::KeyDeform(kd) => (kd.key.time - time).abs() <= KEY_TIME_EPS,
-        _ => false,
-    }) {
-        track.children[existing].set_accessor(
-            KeyDeform::KEY_OFFSETS,
-            AccessorData::from_vec2(bin_file, offsets),
-        );
-        return (track_index, existing);
+) -> String {
+    let at = track_index(project, file, sprite, VERTEX_OFFSETS);
+    let track = &mut project.files[file].root.children[at];
+    let data = AccessorData::from_vec2(bin_file, offsets);
+    if let Some(existing) = key_at(track, time) {
+        let node = &mut track.children[existing];
+        node.set_accessor(KeyDeform::KEY_OFFSETS, data);
+        return node.id.clone();
     }
-
-    let mut key = ProjectNode::new(
-        "",
-        "",
-        Kind::KeyDeform(KeyDeform {
-            key: KeyFrame {
-                time,
-                interpolation: Interpolation::Linear,
-                ..KeyFrame::default()
-            },
-            offsets: u32::MAX,
-        }),
-    );
-    key.set_accessor(
-        KeyDeform::KEY_OFFSETS,
-        AccessorData::from_vec2(bin_file, offsets),
-    );
-    let insert_at = track
-        .children
-        .iter()
-        .position(|k| key_time(k).is_some_and(|t| t > time))
-        .unwrap_or(track.children.len());
-    track.children.insert(insert_at, key);
-    (track_index, insert_at)
-}
-
-/// Evaluates the vertex offsets for `sprite_id` at `time` from `anim_node` (linear/hold
-/// preview for edit-mode vertex handles).
-pub fn sample_deform_offsets(
-    anim_node: &ProjectNode,
-    sprite_id: &str,
-    vertex_count: usize,
-    time: f32,
-) -> Vec<Vec2> {
-    let mut out = vec![Vec2::ZERO; vertex_count];
-    let Some(track) = anim_node.children.iter().find(|c| {
-        matches!(c.kind, Kind::Track(_))
-            && c.get_ref(Track::KEY_TARGET) == Some(sprite_id)
-            && c.get_property_name(Track::KEY_PROPERTY) == Some("vertex_offsets")
-    }) else {
-        return out;
+    let key = KeyDeform {
+        key: KeyFrame { time },
+        interpolation: interpolation_at(track, time),
+        ..KeyDeform::default()
     };
-
-    let keys: Vec<(f32, Interpolation, Vec<Vec2>)> = track
-        .children
-        .iter()
-        .filter_map(|k| match &k.kind {
-            Kind::KeyDeform(kd) => {
-                let offs = k.get_accessor(KeyDeform::KEY_OFFSETS)?.as_vec2();
-                (offs.len() == vertex_count).then_some((kd.key.time, kd.key.interpolation, offs))
-            }
-            _ => None,
-        })
-        .collect();
-    if keys.is_empty() {
-        return out;
-    }
-    if time <= keys[0].0 || keys.len() == 1 {
-        return keys[0].2.clone();
-    }
-    let last = &keys[keys.len() - 1];
-    if time >= last.0 {
-        return last.2.clone();
-    }
-    for pair in keys.windows(2) {
-        let (t0, interp, a) = &pair[0];
-        let (t1, _, b) = &pair[1];
-        if time >= *t0 && time <= *t1 {
-            if *interp == Interpolation::Hold || (t1 - t0).abs() < 1e-6 {
-                return a.clone();
-            }
-            let f = ((time - t0) / (t1 - t0)).clamp(0.0, 1.0);
-            for ((dst, va), vb) in out.iter_mut().zip(a).zip(b) {
-                *dst = va.lerp(*vb, f);
-            }
-            return out;
-        }
-    }
-    out
+    let mut node = ProjectNode::new("", "", Kind::KeyDeform(key));
+    node.set_accessor(KeyDeform::KEY_OFFSETS, data);
+    put_key(project, file, at, node)
 }
 
-/// Evaluates a float property track for `(target_id, property_name)` at `time` if present.
-pub fn sample_float_track(
-    anim_node: &ProjectNode,
-    target_id: &str,
-    property_name: &str,
-    time: f32,
-) -> Option<f32> {
-    let track = anim_node.children.iter().find(|c| {
-        matches!(c.kind, Kind::Track(_))
-            && c.get_ref(Track::KEY_TARGET) == Some(target_id)
-            && c.get_property_name(Track::KEY_PROPERTY) == Some(property_name)
-    })?;
-    let keys: Vec<(f32, Interpolation, f32)> = track
+/// Adds a key to track `track_id` with what the track has at `time` (for an
+/// event track: the event of the key before). Returns the key's ID.
+pub fn insert_key(project: &mut Project, file: usize, track_id: &str, time: f32) -> Option<String> {
+    let at = project.files[file]
+        .root
         .children
         .iter()
-        .filter_map(|k| match &k.kind {
-            Kind::KeyFloat(kf) => Some((kf.key.time, kf.key.interpolation, kf.value)),
-            _ => None,
-        })
-        .collect();
-    if keys.is_empty() {
-        return None;
-    }
-    if time <= keys[0].0 || keys.len() == 1 {
-        return Some(keys[0].2);
-    }
-    let last = keys[keys.len() - 1];
-    if time >= last.0 {
-        return Some(last.2);
-    }
-    for pair in keys.windows(2) {
-        let (t0, interp, v0) = pair[0];
-        let (t1, _, v1) = pair[1];
-        if time >= t0 && time <= t1 {
-            if interp == Interpolation::Hold || (t1 - t0).abs() < 1e-6 {
-                return Some(v0);
-            }
-            let f = ((time - t0) / (t1 - t0)).clamp(0.0, 1.0);
-            return Some(v0 + (v1 - v0) * f);
+        .position(|t| t.id == track_id)?;
+    let track = &project.files[file].root.children[at];
+    let interpolation = interpolation_at(track, time);
+    let node = match track_target(track) {
+        Some((_, VERTEX_OFFSETS)) => {
+            let model = track
+                .children
+                .first()?
+                .get_accessor(KeyDeform::KEY_OFFSETS)?;
+            let mut offsets = vec![Vec2::ZERO; model.count as usize];
+            deform_curve(track).accumulate(time, 1.0, &mut offsets);
+            let key = KeyDeform {
+                key: KeyFrame { time },
+                interpolation,
+                ..KeyDeform::default()
+            };
+            let data = AccessorData::from_vec2(model.file.clone(), &offsets);
+            let mut node = ProjectNode::new("", "", Kind::KeyDeform(key));
+            node.set_accessor(KeyDeform::KEY_OFFSETS, data);
+            node
         }
-    }
-    Some(last.2)
+        Some(_) => {
+            let key = KeyFloat {
+                key: KeyFrame { time },
+                value: float_curve(track).sample(time)?,
+                interpolation,
+                ..KeyFloat::default()
+            };
+            ProjectNode::new("", "", Kind::KeyFloat(key))
+        }
+        None => {
+            let before = track.children.iter().rfind(|k| key_time(k) <= time);
+            let mut node = before.or(track.children.first())?.clone();
+            set_time(&mut node.kind, time);
+            node
+        }
+    };
+    Some(put_key(project, file, at, node))
 }
 
-/// Ensures a sprite's `KeyDeform` tracks stay in sync if a sprite is subdivided.
-pub fn resize_deform_tracks(project: &mut Project, sprite_id: &str, new_vertex_count: usize) {
-    if sprite_id.is_empty() {
+fn set_time(kind: &mut Kind, time: f32) {
+    match kind {
+        Kind::KeyFloat(KeyFloat { key, .. })
+        | Kind::KeyDeform(KeyDeform { key, .. })
+        | Kind::KeyEvent(KeyEvent { key, .. }) => key.time = time,
+        _ => {}
+    }
+}
+
+/// Keys taken from an animation, to be put into it or another one.
+#[derive(Debug, Clone, Default)]
+pub struct Clipboard {
+    keys: Vec<CopiedKey>,
+}
+
+#[derive(Debug, Clone)]
+struct CopiedKey {
+    /// The object and property; `None` for an event.
+    target: Option<(String, String)>,
+    /// Seconds after the first copied key.
+    offset: f32,
+    node: ProjectNode,
+}
+
+impl Clipboard {
+    /// Copies the keys with these IDs, given in time order.
+    pub fn copy(animation: &ProjectNode, ids: &[String]) -> Self {
+        let mut keys: Vec<CopiedKey> = ids
+            .iter()
+            .filter_map(|id| {
+                animation.children.iter().find_map(|track| {
+                    let node = track.children.iter().find(|k| k.id == *id)?;
+                    Some(CopiedKey {
+                        target: track_target(track).map(|(t, p)| (t.into(), p.into())),
+                        offset: key_time(node),
+                        node: node.clone(),
+                    })
+                })
+            })
+            .collect();
+        let first = keys.iter().map(|k| k.offset).fold(f32::MAX, f32::min);
+        for key in &mut keys {
+            key.offset -= first;
+        }
+        Self { keys }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// Puts the keys into an animation from `time` on, onto the tracks they
+    /// came from (made anew if missing). Keys of objects that are gone are
+    /// left out. Returns the new keys' IDs.
+    pub fn paste(&self, project: &mut Project, file: usize, time: f32) -> Vec<String> {
+        let mut ids = Vec::new();
+        for copied in &self.keys {
+            let at = match &copied.target {
+                Some((target, _)) if project.find(target).is_none() => continue,
+                Some((target, property)) => track_index(project, file, target, property),
+                None => event_track_index(project, file),
+            };
+            let mut node = copied.node.clone();
+            set_time(&mut node.kind, time + copied.offset);
+            ids.push(put_key(project, file, at, node));
+        }
+        ids
+    }
+}
+
+/// Changes the offsets of every deform key of `target`, whose points have
+/// changed: `change` gives the new points' offsets from the old ones'.
+pub fn map_deform_tracks(
+    project: &mut Project,
+    target: &str,
+    change: impl Fn(&[Vec2]) -> Vec<Vec2>,
+) {
+    if target.is_empty() {
         return;
     }
-    let zeros = vec![Vec2::ZERO; new_vertex_count];
-    for split in &mut project.files {
-        if !matches!(split.root.kind, Kind::Animation(_)) {
-            continue;
-        }
-        for track in &mut split.root.children {
-            if matches!(track.kind, Kind::Track(_))
-                && track.get_ref(Track::KEY_TARGET) == Some(sprite_id)
-                && track.get_property_name(Track::KEY_PROPERTY) == Some("vertex_offsets")
-            {
-                for key in &mut track.children {
-                    if let Some(acc) = key.get_accessor(KeyDeform::KEY_OFFSETS) {
-                        let bin_file = acc.file.clone();
-                        key.set_accessor(
-                            KeyDeform::KEY_OFFSETS,
-                            AccessorData::from_vec2(bin_file, &zeros),
-                        );
-                    }
+    let animations = project.files.iter_mut().map(|f| &mut f.root);
+    for animation in animations.filter(|root| matches!(root.kind, Kind::Animation(_))) {
+        for track in &mut animation.children {
+            if track_target(track) != Some((target, VERTEX_OFFSETS)) {
+                continue;
+            }
+            for key in &mut track.children {
+                if let Some(offsets) = key.get_accessor(KeyDeform::KEY_OFFSETS) {
+                    let new = change(&offsets.as_vec2());
+                    let data = AccessorData::from_vec2(offsets.file.clone(), &new);
+                    key.set_accessor(KeyDeform::KEY_OFFSETS, data);
                 }
             }
         }
     }
 }
 
-pub fn set_key_interpolation(
-    anim_node: &mut ProjectNode,
-    track_index: usize,
-    key_index: usize,
-    interpolation: Interpolation,
-) -> bool {
-    let Some(track) = anim_node.children.get_mut(track_index) else {
-        return false;
-    };
-    let Some(key_node) = track.children.get_mut(key_index) else {
-        return false;
-    };
-    let kf = match &mut key_node.kind {
-        Kind::KeyFloat(k) => &mut k.key,
-        Kind::KeyDeform(k) => &mut k.key,
-        _ => return false,
-    };
-    if kf.interpolation == interpolation {
-        return false;
-    }
-    kf.interpolation = interpolation;
-    if interpolation == Interpolation::Bezier
-        && kf.bezier_x1 == 0.0
-        && kf.bezier_y1 == 0.0
-        && kf.bezier_x2 == 1.0
-        && kf.bezier_y2 == 1.0
-    {
-        // Smooth ease-in-out preset when switching to Bezier.
-        kf.bezier_x1 = 0.42;
-        kf.bezier_y1 = 0.0;
-        kf.bezier_x2 = 0.58;
-        kf.bezier_y2 = 1.0;
-    }
-    true
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub fn delete_key(anim_node: &mut ProjectNode, track_index: usize, key_index: usize) -> bool {
-    let Some(track) = anim_node.children.get_mut(track_index) else {
-        return false;
-    };
-    if key_index >= track.children.len() {
-        return false;
+    fn face() -> Project {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/characters/face");
+        Project::load(root.as_ref()).unwrap()
     }
-    track.children.remove(key_index);
-    if track.children.is_empty() {
-        anim_node.children.remove(track_index);
+
+    fn file(project: &Project, name: &str) -> usize {
+        project
+            .files
+            .iter()
+            .position(|f| f.root.id == name)
+            .unwrap()
     }
-    true
-}
 
-/// Ensures the sprite node has an explicit ID and returns `(id, bin_file)`.
-pub fn sprite_bin_file(sprite: &ProjectNode) -> String {
-    sprite
-        .get_accessor(Sprite::KEY_POSITIONS)
-        .map(|a| a.file.clone())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("meshes/{}.bin", sprite.id))
-}
-
-fn find_or_create_track(anim_node: &mut ProjectNode, target_id: &str, property_name: &str) -> usize {
-    if let Some(idx) = anim_node.children.iter().position(|c| {
-        matches!(c.kind, Kind::Track(_))
-            && c.get_ref(Track::KEY_TARGET) == Some(target_id)
-            && c.get_property_name(Track::KEY_PROPERTY) == Some(property_name)
-    }) {
-        return idx;
+    fn edits(project: &Project, animation: &ProjectNode) -> Vec<keyframes::TrackEdit> {
+        groups(project, animation)
+            .into_iter()
+            .flat_map(|g| g.tracks)
+            .map(|t| keyframes::TrackEdit {
+                track: t.id,
+                keys: t.keys,
+            })
+            .collect()
     }
-    let mut track = ProjectNode::new("", "", Kind::Track(Track::default()));
-    track.set_ref(Track::KEY_TARGET, target_id);
-    track.set_property_name(Track::KEY_PROPERTY, property_name);
-    let idx = anim_node.children.len();
-    anim_node.children.push(track);
-    idx
-}
 
-fn key_time(node: &ProjectNode) -> Option<f32> {
-    match &node.kind {
-        Kind::KeyFloat(k) => Some(k.key.time),
-        Kind::KeyDeform(k) => Some(k.key.time),
-        Kind::KeyEvent(k) => Some(k.key.time),
-        _ => None,
+    #[test]
+    fn an_edit_that_changes_nothing_leaves_every_animation_as_it_was() {
+        let mut project = face();
+        for file in 0..project.files.len() {
+            let before = project.files[file].root.clone();
+            for edit in edits(&project, &before) {
+                apply_edit(&mut project.files[file].root, &edit);
+            }
+            assert_eq!(project.files[file].root, before);
+        }
+    }
+
+    #[test]
+    fn an_edit_writes_only_the_keys_it_changes() {
+        let mut project = face();
+        let jump = file(&project, "jump");
+        let before = project.files[jump].root.clone();
+        let mut edit = edits(&project, &before).remove(0);
+        edit.keys[1].value = -50.0;
+        apply_edit(&mut project.files[jump].root, &edit);
+        let (old, new) = (
+            &before.children[0].children,
+            &project.files[jump].root.children[0].children,
+        );
+        assert_eq!((&old[0], &old[2]), (&new[0], &new[2]));
+        assert!(matches!(new[1].kind, Kind::KeyFloat(k) if k.value == -50.0));
+
+        edit.keys.clear();
+        apply_edit(&mut project.files[jump].root, &edit);
+        assert_eq!(
+            project.files[jump].root.children.len(),
+            before.children.len() - 1
+        );
+    }
+
+    #[test]
+    fn angles_are_shown_in_degrees() {
+        let mut project = face();
+        let lean = file(&project, "lean-right");
+        let mut edit = edits(&project, &project.files[lean].root).remove(0);
+        assert!((edit.keys[0].value - f64::from(0.3f32).to_degrees()).abs() < 1e-9);
+        edit.keys[0].value = 90.0;
+        apply_edit(&mut project.files[lean].root, &edit);
+        let curves = Curves::new(&project.files[lean].root);
+        let mut props = NodeProps::default();
+        curves.pose("head", 0.0, &mut props);
+        assert!((props.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_key_inserted_on_a_track_has_the_tracks_value_and_smooth_handles() {
+        let mut project = face();
+        let breath = file(&project, "breath");
+        let track = project.files[breath].root.children[0].clone();
+        let expected = float_curve(&track).sample(0.75).unwrap();
+        let id = insert_key(&mut project, breath, &track.id, 0.75).unwrap();
+        let track = &project.files[breath].root.children[0];
+        let Kind::KeyFloat(key) = track.find(&id).unwrap().kind else {
+            panic!();
+        };
+        assert_eq!(key.value, expected);
+        assert_eq!(key.interpolation, Interpolation::Bezier);
+        assert!(key.out_value > 0.0 && key.out_time > 0.0);
+        assert_eq!(
+            track.children.iter().map(key_time).collect::<Vec<_>>(),
+            [0.0, 0.75, 1.5, 3.0]
+        );
+        project.to_document().unwrap();
+    }
+
+    #[test]
+    fn copied_keys_can_go_into_another_animation() {
+        let mut project = face();
+        let (jump, rest) = (file(&project, "jump"), file(&project, "rest"));
+        let ids: Vec<String> = project.files[jump]
+            .root
+            .children
+            .iter()
+            .flat_map(|t| t.children.iter().map(|k| k.id.clone()))
+            .collect();
+        let clipboard = Clipboard::copy(&project.files[jump].root, &ids);
+        let pasted = clipboard.paste(&mut project, rest, 1.0);
+        assert_eq!(pasted.len(), ids.len());
+        let times: Vec<Vec<f32>> = project.files[rest]
+            .root
+            .children
+            .iter()
+            .map(|t| t.children.iter().map(key_time).collect())
+            .collect();
+        assert_eq!(times.len(), 2);
+        assert!(
+            same_time(times[0][1], 1.3) && same_time(times[1][0], 1.6),
+            "{times:?}"
+        );
+        // Pasting again at the same place replaces them.
+        clipboard.paste(&mut project, rest, 1.0);
+        assert_eq!(project.files[rest].root.children[0].children.len(), 3);
+        project.to_document().unwrap();
     }
 }

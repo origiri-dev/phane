@@ -1,0 +1,185 @@
+PropertiesPanel#1 PropertiesPanel (0, 0) 320x760
+Flickable#1 Flickable (0, 0) 320x760
+#1  (0, 0) 320x553
+PropertiesPanel::body VerticalLayout (0, 0) 320x553 layout=VerticalLayout
+VerticalLayout#1 VerticalLayout (8, 8) 304x537 layout=VerticalLayout
+PropertySection#1 PropertySection (8, 8) 304x121 layout=VerticalLayout
+Text#1 Text (8, 8) 304x24 role=Text label="Shape"
+PropertyRow#1 PropertyRow (8, 40) 304x28 layout=HorizontalLayout
+VerticalLayout#2 VerticalLayout (8, 40) 42x28 layout=VerticalLayout
+Text#2 Text (8, 43.5) 42x21 role=Text label="Name"
+HorizontalLayout#1 HorizontalLayout (172, 40) 140x28 layout=HorizontalLayout
+TextField#1 TextField (172, 40) 140x28
+#2  (172, 40) 140x28
+TextField::touch TouchArea (172, 40) 140x28
+HorizontalLayout#2 HorizontalLayout (172, 40) 140x28 layout=HorizontalLayout
+TextField::entry TextEntry (180, 40) 124x28
+#3  (180, 40) 0x0
+TextEntry::input TextInput (180, 40) 124x28 role=TextInput label="(unnamed)" focused
+PropertyRow#2 PropertyRow (8, 76) 304x21 layout=HorizontalLayout
+VerticalLayout#3 VerticalLayout (8, 76) 15x21 layout=VerticalLayout
+Text#3 Text (8, 76) 15x21 role=Text label="ID"
+HorizontalLayout#3 HorizontalLayout (263, 76) 49x21 layout=HorizontalLayout
+Text#4 Text (263, 76) 49x21 role=Text label="shape-1"
+HorizontalLayout#4 HorizontalLayout (8, 105) 304x24 layout=HorizontalLayout
+VerticalLayout#4 VerticalLayout (8, 105) 78x24 layout=VerticalLayout
+LabeledCheckBox#1 LabeledCheckBox (8, 105) 78x24 role=Checkbox label="Hidden"
+LabeledCheckBox::control Pressable (8, 105) 78x24
+Pressable::touch TouchArea (8, 105) 78x24
+LabeledCheckBox::layout HorizontalLayout (8, 105) 78x24 layout=HorizontalLayout
+VerticalLayout#5 VerticalLayout (8, 105) 18x24 layout=VerticalLayout
+LabeledCheckBox::box CheckFace (8, 108) 18x18
+Text#5 Text (34, 105) 52x24 role=Text label="Hidden"
+#4  (8, 105) 0x0
+VerticalLayout#6 VerticalLayout (94, 105) 77x24 layout=VerticalLayout
+LabeledCheckBox#2 LabeledCheckBox (94, 105) 77x24 role=Checkbox label="Locked"
+LabeledCheckBox::control Pressable (94, 105) 77x24
+Pressable::touch TouchArea (94, 105) 77x24
+LabeledCheckBox::layout HorizontalLayout (94, 105) 77x24 layout=HorizontalLayout
+VerticalLayout#7 VerticalLayout (94, 105) 18x24 layout=VerticalLayout
+LabeledCheckBox::box CheckFace (94, 108) 18x18
+Text#6 Text (120, 105) 51x24 role=Text label="Locked"
+#5  (94, 105) 0x0
+PropertySection#2 PropertySection (8, 145) 304x141 layout=VerticalLayout
+Separator#1 Separator (8, 145) 304x1
+Text#7 Text (8, 154) 304x24 role=Text label="Drawing"
+PropertyRow#3 PropertyRow (8, 186) 304x28 layout=HorizontalLayout
+VerticalLayout#8 VerticalLayout (8, 186) 81x28 layout=VerticalLayout
+Text#8 Text (8, 189.5) 81x21 role=Text label="Draw Order"
+HorizontalLayout#5 HorizontalLayout (172, 186) 140x28 layout=HorizontalLayout
+NumberInput#1 NumberInput (172, 186) 140x28 role=Spinbox label="Draw order"
+Rectangle#1 Rectangle (173, 187) 138x26
+#6  (173, 187) 138x26
+HorizontalLayout#6 HorizontalLayout (173, 187) 138x26 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 187) 24x26
+NumberInput::step-down-text Icon (179, 194) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 187) 24x26
+NumberInput::center-area Rectangle (197, 187) 90x26
+NumberInput::display-text Text (197, 187) 90x26
+NumberInput::scrub Scrubbable (197, 187) 90x26
+Scrubbable::touch TouchArea (197, 187) 90x26
+NumberInput::step-up-rect Wash (287, 187) 24x26
+NumberInput::step-up-text Icon (293, 194) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 187) 24x26
+#7  (172, 186) 0x0
+PropertyRow#4 PropertyRow (8, 222) 304x28 layout=HorizontalLayout
+VerticalLayout#9 VerticalLayout (8, 222) 84x28 layout=VerticalLayout
+Text#9 Text (8, 225.5) 84x21 role=Text label="Blend Mode"
+HorizontalLayout#7 HorizontalLayout (112, 222) 200x28 layout=HorizontalLayout
+DropdownButton#1 DropdownButton (112, 222) 200x28 role=Combobox label="Normal"
+PressableFace::press Pressable (112, 222) 200x28
+Pressable::touch TouchArea (112, 222) 200x28
+HorizontalLayout#8 HorizontalLayout (112, 222) 200x28 layout=HorizontalLayout
+Text#10 Text (120, 222) 166x28 role=Text label="Normal"
+Rectangle#2 Rectangle (290, 222) 14x28
+Icon#1 Icon (291, 230) 12x12 role=Image
+#8  (112, 222) 0x0
+HorizontalLayout#9 HorizontalLayout (8, 258) 304x28 layout=HorizontalLayout
+VerticalLayout#10 VerticalLayout (8, 258) 96x28 layout=VerticalLayout
+ActionButton#1 ActionButton (8, 258) 96x28 role=Button label="+ Auto Skin"
+ActionButton::frame PressableFace (8, 258) 96x28
+PressableFace::press Pressable (8, 258) 96x28
+Pressable::touch TouchArea (8, 258) 96x28
+ActionButton::label Text (16, 258) 80x28 role=Text label="+ Auto Skin"
+#9  (8, 258) 0x0
+VerticalLayout#11 VerticalLayout (108, 258) 92x28 layout=VerticalLayout
+ActionButton#2 ActionButton (108, 258) 92x28 role=Button label="+ ClipMask"
+ActionButton::frame PressableFace (108, 258) 92x28
+PressableFace::press Pressable (108, 258) 92x28
+Pressable::touch TouchArea (108, 258) 92x28
+ActionButton::label Text (116, 258) 76x28 role=Text label="+ ClipMask"
+#10  (108, 258) 0x0
+ShapeSection#1 ShapeSection (8, 302) 304x243
+Separator#2 Separator (8, 302) 304x1
+Text#11 Text (8, 311) 304x24 role=Text label="Shape"
+ColorRow#1 ColorRow (8, 343) 304x26
+VerticalLayout#12 VerticalLayout (8, 343) 21x26 layout=VerticalLayout
+Text#12 Text (8, 345.5) 21x21 role=Text label="Fill"
+HorizontalLayout#10 HorizontalLayout (235, 343) 77x26 layout=HorizontalLayout
+HorizontalLayout#11 HorizontalLayout (235, 343) 77x26 layout=HorizontalLayout
+VerticalLayout#13 VerticalLayout (235, 343) 26x26 layout=VerticalLayout
+ColorSwatchRow#1 ColorSwatchRow (235, 343) 26x26 role=RadioGroup
+ColorSwatchRow::nav Navigable (235, 343) 26x26
+ColorSwatchRow::swatch-flow FlexboxLayout (235, 343) 26x26 layout=FlexboxLayout
+Rectangle#3 Rectangle (235, 343) 26x26 role=RadioButton label="Color 1"
+ColorSwatchRow::swatch-touch TouchArea (235, 343) 26x26
+#11  (235, 343) 0x0
+VerticalLayout#14 VerticalLayout (265, 343) 47x26 layout=VerticalLayout
+LabeledCheckBox#3 LabeledCheckBox (265, 344) 47x24 role=Checkbox label="On"
+LabeledCheckBox::control Pressable (265, 344) 47x24
+Pressable::touch TouchArea (265, 344) 47x24
+LabeledCheckBox::layout HorizontalLayout (265, 344) 47x24 layout=HorizontalLayout
+VerticalLayout#15 VerticalLayout (265, 344) 18x24 layout=VerticalLayout
+LabeledCheckBox::box CheckFace (265, 347) 18x18
+CheckMark#1 CheckMark (265, 347) 18x18
+Text#13 Text (291, 344) 21x24 role=Text label="On"
+#12  (265, 344) 0x0
+PropertyRow#5 PropertyRow (8, 377) 304x28 layout=HorizontalLayout
+VerticalLayout#16 VerticalLayout (8, 377) 63x28 layout=VerticalLayout
+Text#14 Text (8, 380.5) 63x21 role=Text label="Overlaps"
+HorizontalLayout#12 HorizontalLayout (112, 377) 200x28 layout=HorizontalLayout
+DropdownButton#2 DropdownButton (112, 377) 200x28 role=Combobox label="Filled (Non-zero)"
+PressableFace::press Pressable (112, 377) 200x28
+Pressable::touch TouchArea (112, 377) 200x28
+HorizontalLayout#13 HorizontalLayout (112, 377) 200x28 layout=HorizontalLayout
+Text#15 Text (120, 377) 166x28 role=Text label="Filled (Non-zero)"
+Rectangle#4 Rectangle (290, 377) 14x28
+Icon#2 Icon (291, 385) 12x12 role=Image
+#13  (112, 377) 0x0
+ColorRow#2 ColorRow (8, 413) 304x24
+VerticalLayout#17 VerticalLayout (8, 413) 46x24 layout=VerticalLayout
+Text#16 Text (8, 414.5) 46x21 role=Text label="Stroke"
+HorizontalLayout#14 HorizontalLayout (265, 413) 47x24 layout=HorizontalLayout
+HorizontalLayout#15 HorizontalLayout (265, 413) 47x24 layout=HorizontalLayout
+VerticalLayout#18 VerticalLayout (265, 413) 47x24 layout=VerticalLayout
+LabeledCheckBox#4 LabeledCheckBox (265, 413) 47x24 role=Checkbox label="On"
+LabeledCheckBox::control Pressable (265, 413) 47x24
+Pressable::touch TouchArea (265, 413) 47x24
+LabeledCheckBox::layout HorizontalLayout (265, 413) 47x24 layout=HorizontalLayout
+VerticalLayout#19 VerticalLayout (265, 413) 18x24 layout=VerticalLayout
+LabeledCheckBox::box CheckFace (265, 416) 18x18
+Text#17 Text (291, 413) 21x24 role=Text label="On"
+#14  (265, 413) 0x0
+PropertyRow#6 PropertyRow (8, 445) 304x28 layout=HorizontalLayout
+VerticalLayout#20 VerticalLayout (8, 445) 91x28 layout=VerticalLayout
+Text#18 Text (8, 448.5) 91x21 role=Text label="Stroke Width"
+HorizontalLayout#16 HorizontalLayout (172, 445) 140x28 layout=HorizontalLayout
+NumberInput#2 NumberInput (172, 445) 140x28 role=Spinbox label="Stroke width"
+Rectangle#5 Rectangle (173, 446) 138x26
+#15  (173, 446) 138x26
+HorizontalLayout#17 HorizontalLayout (173, 446) 138x26 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 446) 24x26
+NumberInput::step-down-text Icon (179, 453) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 446) 24x26
+NumberInput::center-area Rectangle (197, 446) 90x26
+NumberInput::display-text Text (197, 446) 90x26
+NumberInput::scrub Scrubbable (197, 446) 90x26
+Scrubbable::touch TouchArea (197, 446) 90x26
+NumberInput::step-up-rect Wash (287, 446) 24x26
+NumberInput::step-up-text Icon (293, 453) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 446) 24x26
+#16  (172, 445) 0x0
+PropertyRow#7 PropertyRow (8, 481) 304x28 layout=HorizontalLayout
+VerticalLayout#21 VerticalLayout (8, 481) 35x28 layout=VerticalLayout
+Text#19 Text (8, 484.5) 35x21 role=Text label="Ends"
+HorizontalLayout#18 HorizontalLayout (112, 481) 200x28 layout=HorizontalLayout
+DropdownButton#3 DropdownButton (112, 481) 200x28 role=Combobox label="Round"
+PressableFace::press Pressable (112, 481) 200x28
+Pressable::touch TouchArea (112, 481) 200x28
+HorizontalLayout#19 HorizontalLayout (112, 481) 200x28 layout=HorizontalLayout
+Text#20 Text (120, 481) 166x28 role=Text label="Round"
+Rectangle#6 Rectangle (290, 481) 14x28
+Icon#3 Icon (291, 489) 12x12 role=Image
+#17  (112, 481) 0x0
+PropertyRow#8 PropertyRow (8, 517) 304x28 layout=HorizontalLayout
+VerticalLayout#22 VerticalLayout (8, 517) 55x28 layout=VerticalLayout
+Text#21 Text (8, 520.5) 55x21 role=Text label="Corners"
+HorizontalLayout#20 HorizontalLayout (112, 517) 200x28 layout=HorizontalLayout
+DropdownButton#4 DropdownButton (112, 517) 200x28 role=Combobox label="Round"
+PressableFace::press Pressable (112, 517) 200x28
+Pressable::touch TouchArea (112, 517) 200x28
+HorizontalLayout#21 HorizontalLayout (112, 517) 200x28 layout=HorizontalLayout
+Text#22 Text (120, 517) 166x28 role=Text label="Round"
+Rectangle#7 Rectangle (290, 517) 14x28
+Icon#4 Icon (291, 525) 12x12 role=Image
+#18  (112, 517) 0x0

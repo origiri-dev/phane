@@ -3,11 +3,13 @@
     {
       "children": [
         {
+          "id": "lean-right-head-rotation-0",
           "time": 0.0,
           "type": "KeyFloat",
           "value": 0.30000001192092896
         }
       ],
+      "id": "lean-right-head-rotation",
       "property": "rotation",
       "target": "head",
       "type": "Track"

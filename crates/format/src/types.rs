@@ -10,21 +10,73 @@
 
 use orie_schema_derive::{Schema, SchemaEnum};
 
-use crate::FormatError;
-use crate::schema::{FieldDef, JsonContext, Schema, Value};
+pub use laminis_color::{BlendMode, BlendSpace};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, SchemaEnum)]
-pub enum BlendMode {
-    #[default]
-    #[schema(id = 0, name = "normal")]
-    Normal,
-    #[schema(id = 1, name = "add")]
-    Add,
-    #[schema(id = 2, name = "multiply")]
-    Multiply,
-    #[schema(id = 3, name = "screen")]
-    Screen,
+use crate::FormatError;
+use crate::keys::Backing;
+use crate::schema::{FieldDef, FieldValue, JsonContext, Schema, Value};
+
+/// Makes an enum of another crate a property value: a stable id on the wire, a
+/// name in JSON, as `SchemaEnum` does for the enums defined here.
+macro_rules! foreign_enum {
+    ($type:ty { $($variant:ident = $id:literal $name:literal,)* }) => {
+        impl FieldValue for $type {
+            const BACKING: Backing = Backing::VarUint;
+
+            fn to_value(&self) -> Value {
+                Value::VarUint(match self { $(Self::$variant => $id,)* })
+            }
+
+            /// An id from a newer version falls back to the default.
+            fn from_value(value: &Value) -> Result<Self, FormatError> {
+                match value {
+                    Value::VarUint(id) => Ok(match id {
+                        $($id => Self::$variant,)*
+                        _ => Self::default(),
+                    }),
+                    _ => Err(FormatError::Malformed(
+                        "an enum property has the wrong backing type",
+                    )),
+                }
+            }
+
+            fn from_json(json: &serde_json::Value) -> Result<Self, FormatError> {
+                match json.as_str() {
+                    $(Some($name) => Ok(Self::$variant),)*
+                    _ => Err(FormatError::Directory(format!(
+                        "expected one of {}, found {json}", [$($name),*].join(", ")
+                    ))),
+                }
+            }
+
+            fn to_json(&self) -> serde_json::Value {
+                serde_json::Value::String(match self { $(Self::$variant => $name,)* }.into())
+            }
+        }
+    };
 }
+
+foreign_enum!(BlendMode {
+    Normal = 0 "normal",
+    Add = 1 "add",
+    Multiply = 2 "multiply",
+    Screen = 3 "screen",
+    Overlay = 4 "overlay",
+    Darken = 5 "darken",
+    Lighten = 6 "lighten",
+    ColorDodge = 7 "color_dodge",
+    ColorBurn = 8 "color_burn",
+    HardLight = 9 "hard_light",
+    SoftLight = 10 "soft_light",
+    Difference = 11 "difference",
+    Exclusion = 12 "exclusion",
+    Subtract = 13 "subtract",
+});
+
+foreign_enum!(BlendSpace {
+    Srgb = 0 "srgb",
+    Linear = 1 "linear",
+});
 
 /// The element type of an accessor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, SchemaEnum)]
@@ -72,6 +124,20 @@ pub enum Interpolation {
     Linear,
     #[schema(id = 2, name = "bezier")]
     Bezier,
+}
+
+/// How the editor keeps a key's two handles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, SchemaEnum)]
+pub enum HandleMode {
+    /// Computed from the neighboring keys: smooth, without overshoot.
+    #[default]
+    #[schema(id = 0, name = "auto")]
+    Auto,
+    /// One straight line through the key.
+    #[schema(id = 1, name = "aligned")]
+    Aligned,
+    #[schema(id = 2, name = "free")]
+    Free,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, SchemaEnum)]
@@ -179,10 +245,13 @@ pub struct Character {
     pub origin_x: f32,
     #[schema(key = 13, default = 1.0)]
     pub origin_y: f32,
+    /// The space the character's colors are mixed in, by whatever draws it.
+    #[schema(key = 14)]
+    pub blend_space: BlendSpace,
 }
 
 #[derive(Debug, Clone, PartialEq, Schema)]
-#[schema(type_key = 2, parent = "Character|Node|Sprite|Bone")]
+#[schema(type_key = 2, parent = "Character|Node|Sprite|Shape|Bone")]
 pub struct Node {
     #[schema(flatten)]
     pub node: NodeProps,
@@ -191,7 +260,7 @@ pub struct Node {
 /// A node that skins deform meshes with. A child bone starts where its
 /// parent's transform puts it; the length is what constraints (IK) reach with.
 #[derive(Debug, Clone, PartialEq, Schema)]
-#[schema(type_key = 3, parent = "Character|Node|Sprite|Bone")]
+#[schema(type_key = 3, parent = "Character|Node|Sprite|Shape|Bone")]
 pub struct Bone {
     #[schema(flatten)]
     pub node: NodeProps,
@@ -199,18 +268,25 @@ pub struct Bone {
     pub length: f32,
 }
 
+/// How something drawn sits among the others (group).
+#[derive(Debug, Clone, Copy, PartialEq, Schema)]
+pub struct DrawProps {
+    #[schema(key = 41, animatable)]
+    pub draw_order: i32,
+    #[schema(key = 42)]
+    pub blend_mode: BlendMode,
+}
+
 /// A textured mesh. Every sprite has one; an undivided sprite is one quad.
 #[derive(Debug, Clone, PartialEq, Schema)]
-#[schema(type_key = 4, parent = "Character|Node|Sprite|Bone")]
+#[schema(type_key = 4, parent = "Character|Node|Sprite|Shape|Bone")]
 pub struct Sprite {
     #[schema(flatten)]
     pub node: NodeProps,
     #[schema(key = 40, refers = "Texture", default = u32::MAX)]
     pub texture: u32,
-    #[schema(key = 41, animatable)]
-    pub draw_order: i32,
-    #[schema(key = 42)]
-    pub blend_mode: BlendMode,
+    #[schema(flatten)]
+    pub draw: DrawProps,
     #[schema(key = 43, accessor = "f32x2", default = u32::MAX)]
     pub positions: u32,
     #[schema(key = 44, accessor = "f32x2", default = u32::MAX)]
@@ -219,13 +295,139 @@ pub struct Sprite {
     pub triangles: u32,
 }
 
-/// Clips its parent sprite to where `source` is drawn (its texture's alpha):
+/// A straight sRGB color, RGBA, 8 bits each; `#rrggbb` or `#rrggbbaa` in JSON.
+/// The default is transparent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Color(pub [u8; 4]);
+
+impl FieldValue for Color {
+    const BACKING: Backing = Backing::U32;
+
+    fn to_value(&self) -> Value {
+        Value::U32(u32::from_be_bytes(self.0))
+    }
+
+    fn from_value(value: &Value) -> Result<Self, FormatError> {
+        match value {
+            Value::U32(rgba) => Ok(Self(rgba.to_be_bytes())),
+            _ => Err(FormatError::Malformed(
+                "a color property has the wrong backing type",
+            )),
+        }
+    }
+
+    fn from_json(json: &serde_json::Value) -> Result<Self, FormatError> {
+        let color = json.as_str().and_then(|text| text.parse().ok());
+        color.ok_or_else(|| {
+            FormatError::Directory(format!("expected a color like \"#rrggbbaa\", found {json}"))
+        })
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::Value::String(self.to_string())
+    }
+}
+
+/// `#rrggbb`, or `#rrggbbaa` if translucent.
+impl std::fmt::Display for Color {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [r, g, b, a] = self.0;
+        write!(f, "#{r:02x}{g:02x}{b:02x}")?;
+        if a < 255 {
+            write!(f, "{a:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::str::FromStr for Color {
+    type Err = FormatError;
+
+    fn from_str(text: &str) -> Result<Self, FormatError> {
+        let malformed = FormatError::Malformed("a color is written #rrggbb or #rrggbbaa");
+        let digits = text.strip_prefix('#');
+        let hex = digits.filter(|d| d.bytes().all(|b| b.is_ascii_hexdigit()));
+        let rgba = match hex {
+            Some(rgb) if rgb.len() == 6 => u32::from_str_radix(&format!("{rgb}ff"), 16).ok(),
+            Some(rgba) if rgba.len() == 8 => u32::from_str_radix(rgba, 16).ok(),
+            _ => None,
+        };
+        rgba.map(|rgba| Self(rgba.to_be_bytes())).ok_or(malformed)
+    }
+}
+
+/// Which parts of a path that crosses or surrounds itself are inside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, SchemaEnum)]
+pub enum FillRule {
+    #[default]
+    #[schema(id = 0, name = "non_zero")]
+    NonZero,
+    #[schema(id = 1, name = "even_odd")]
+    EvenOdd,
+}
+
+/// The ends of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, SchemaEnum)]
+pub enum StrokeCap {
+    #[default]
+    #[schema(id = 0, name = "butt")]
+    Butt,
+    #[schema(id = 1, name = "round")]
+    Round,
+    #[schema(id = 2, name = "square")]
+    Square,
+}
+
+/// The corners of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, SchemaEnum)]
+pub enum StrokeJoin {
+    #[default]
+    #[schema(id = 0, name = "miter")]
+    Miter,
+    #[schema(id = 1, name = "round")]
+    Round,
+    #[schema(id = 2, name = "bevel")]
+    Bevel,
+}
+
+/// A vector shape: a path of lines and cubic curves, filled, stroked or both.
+/// What moves a sprite's vertices (skins, vertex offsets) moves the path's
+/// points, control points included.
+#[derive(Debug, Clone, PartialEq, Schema)]
+#[schema(type_key = 45, parent = "Character|Node|Sprite|Shape|Bone")]
+pub struct Shape {
+    #[schema(flatten)]
+    pub node: NodeProps,
+    #[schema(flatten)]
+    pub draw: DrawProps,
+    /// The path's steps: 0 move, 1 line, 2 cubic, 3 close.
+    #[schema(key = 450, accessor = "u8x1", default = u32::MAX)]
+    pub verbs: u32,
+    /// The points the steps use, in order: one for a move or a line, three for
+    /// a cubic (two control points, then its end), none for a close.
+    #[schema(key = 451, accessor = "f32x2", default = u32::MAX)]
+    pub points: u32,
+    #[schema(key = 452)]
+    pub fill: Color,
+    #[schema(key = 453)]
+    pub fill_rule: FillRule,
+    #[schema(key = 454)]
+    pub stroke: Color,
+    #[schema(key = 455)]
+    pub stroke_width: f32,
+    #[schema(key = 456)]
+    pub stroke_cap: StrokeCap,
+    #[schema(key = 457)]
+    pub stroke_join: StrokeJoin,
+}
+
+/// Clips its parent sprite or shape to where `source` is opaque:
 /// pupils inside the white of the eye. Several masks on a sprite clip to their
 /// union; `invert` (the same on all of them) keeps what is outside instead.
 #[derive(Debug, Clone, PartialEq, Schema)]
-#[schema(type_key = 7, parent = "Sprite")]
+#[schema(type_key = 7, parent = "Sprite|Shape")]
 pub struct ClipMask {
-    #[schema(key = 70, refers = "Sprite", default = u32::MAX)]
+    #[schema(key = 70, refers = "Sprite|Shape", default = u32::MAX)]
     pub source: u32,
     #[schema(key = 71)]
     pub invert: bool,
@@ -255,11 +457,11 @@ pub struct Texture {
     pub source: String,
 }
 
-/// Deforms its parent sprite's mesh by bones: each vertex blends up to four
+/// Deforms its parent sprite or shape by bones: each vertex or path point blends up to four
 /// of the `SkinBone` children (by index, in order) by its weights. The bind
 /// pose is the setup pose; inverse bind transforms are derived from it.
 #[derive(Debug, Clone, PartialEq, Schema)]
-#[schema(type_key = 8, parent = "Sprite")]
+#[schema(type_key = 8, parent = "Sprite|Shape")]
 pub struct Skin {
     #[schema(key = 80, accessor = "u8x4", default = u32::MAX)]
     pub bone_indices: u32,
@@ -337,7 +539,7 @@ pub struct Animation {
 #[derive(Debug, Clone, PartialEq, Schema)]
 #[schema(type_key = 15, parent = "Animation")]
 pub struct Track {
-    #[schema(key = 150, refers = "Node|Sprite|Bone", default = u32::MAX)]
+    #[schema(key = 150, refers = "Node|Sprite|Shape|Bone", default = u32::MAX)]
     pub target: u32,
     /// The animated property's key.
     #[schema(key = 151, property = "target")]
@@ -350,32 +552,36 @@ pub struct KeyFrame {
     /// Seconds since the animation started.
     #[schema(key = 160)]
     pub time: f32,
-    /// How to reach the next key frame.
-    #[schema(key = 161)]
-    pub interpolation: Interpolation,
-    /// CSS-style cubic-bezier control points, used with `bezier` interpolation.
-    #[schema(key = 162)]
-    pub bezier_x1: f32,
-    #[schema(key = 163)]
-    pub bezier_y1: f32,
-    #[schema(key = 164, default = 1.0)]
-    pub bezier_x2: f32,
-    #[schema(key = 165, default = 1.0)]
-    pub bezier_y2: f32,
 }
 
-#[derive(Debug, Clone, PartialEq, Schema)]
+/// A number at a time. Between two keys, `bezier` follows the cubic curve
+/// from this key over its out handle and the next key's in handle; both are
+/// offsets from their key in seconds and in the property's unit.
+#[derive(Debug, Clone, Copy, PartialEq, Schema)]
 #[schema(type_key = 17, parent = "Track")]
 pub struct KeyFloat {
     #[schema(flatten)]
     pub key: KeyFrame,
     #[schema(key = 170)]
     pub value: f32,
+    /// How to reach the next key.
+    #[schema(key = 171)]
+    pub interpolation: Interpolation,
+    #[schema(key = 172)]
+    pub in_time: f32,
+    #[schema(key = 173)]
+    pub in_value: f32,
+    #[schema(key = 174)]
+    pub out_time: f32,
+    #[schema(key = 175)]
+    pub out_value: f32,
+    #[schema(key = 176, editor)]
+    pub handles: HandleMode,
 }
 
-/// Offsets of every vertex of the target sprite (in its own space), added to
-/// the mesh before skinning; a track of these morphs the shape (blend shapes).
-/// Its track animates the sprite's `vertex_offsets` (`keys::prop::VERTEX_OFFSETS`).
+/// Offsets of every vertex of the target sprite, or point of the target shape
+/// (in its own space), added before skinning; a track of these morphs it (blend
+/// shapes). Its track animates the target's `vertex_offsets` (`keys::prop::VERTEX_OFFSETS`).
 #[derive(Debug, Clone, PartialEq, Schema)]
 #[schema(type_key = 21, parent = "Track")]
 pub struct KeyDeform {
@@ -383,6 +589,20 @@ pub struct KeyDeform {
     pub key: KeyFrame,
     #[schema(key = 210, accessor = "f32x2", default = u32::MAX)]
     pub offsets: u32,
+    /// How to reach the next key.
+    #[schema(key = 211)]
+    pub interpolation: Interpolation,
+    /// With `bezier`, the progress from these offsets (0) to the next key's
+    /// (1) over the time between them (0 to 1): the CSS cubic-bezier control
+    /// points. An array has no single value a handle could be measured in.
+    #[schema(key = 212, default = 0.42)]
+    pub ease_x1: f32,
+    #[schema(key = 213)]
+    pub ease_y1: f32,
+    #[schema(key = 214, default = 0.58)]
+    pub ease_x2: f32,
+    #[schema(key = 215, default = 1.0)]
+    pub ease_y2: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Schema)]
@@ -548,7 +768,7 @@ pub struct Condition {
 /// Where the pointer counts as on a part of the character. It moves with its
 /// parent node.
 #[derive(Debug, Clone, PartialEq, Schema)]
-#[schema(type_key = 37, parent = "Node|Bone|Sprite")]
+#[schema(type_key = 37, parent = "Node|Bone|Sprite|Shape")]
 pub struct HitArea {
     #[schema(key = 370)]
     pub shape: HitShape,
@@ -556,7 +776,7 @@ pub struct HitArea {
     #[schema(key = 371, accessor = "f32x2", optional, default = u32::MAX)]
     pub polygon: u32,
     /// The sprite whose mesh is the area, for `mesh`.
-    #[schema(key = 372, refers = "Sprite", optional, default = u32::MAX)]
+    #[schema(key = 372, refers = "Sprite|Shape", optional, default = u32::MAX)]
     pub mesh: u32,
 }
 
@@ -597,7 +817,7 @@ pub struct EmitEvent {
 #[derive(Debug, Clone, PartialEq, Schema)]
 #[schema(type_key = 42, parent = "Character")]
 pub struct PointerFollow {
-    #[schema(key = 420, refers = "Node|Bone|Sprite", default = u32::MAX)]
+    #[schema(key = 420, refers = "Node|Bone|Sprite|Shape", default = u32::MAX)]
     pub origin: u32,
     #[schema(key = 421, refers = "InputNumber", default = u32::MAX)]
     pub input_x: u32,
@@ -714,6 +934,7 @@ kinds!(
     Node,
     Bone,
     Sprite,
+    Shape,
     ClipMask,
     Skin,
     SkinBone,
@@ -751,9 +972,41 @@ kinds!(
 );
 
 impl Kind {
+    /// Whether an object of this type must have an ID in the directory form,
+    /// even when nothing refers to it: the timeline selects and edits tracks
+    /// and keys by ID.
+    pub fn needs_id(&self) -> bool {
+        matches!(
+            self,
+            Self::Track(_)
+                | Self::EventTrack(_)
+                | Self::KeyFloat(_)
+                | Self::KeyDeform(_)
+                | Self::KeyEvent(_)
+        )
+    }
+
     /// This object's fields, from the schema registry.
     pub fn fields(&self) -> &'static [FieldDef] {
         crate::schema::fields_of(self.type_key())
+    }
+
+    /// Its place among what is drawn, if it is drawn.
+    pub fn draw(&self) -> Option<&DrawProps> {
+        match self {
+            Self::Sprite(s) => Some(&s.draw),
+            Self::Shape(s) => Some(&s.draw),
+            _ => None,
+        }
+    }
+
+    /// The accessor of the points that skins and vertex offsets move.
+    pub fn moved_points(&self) -> Option<u32> {
+        match self {
+            Self::Sprite(s) => Some(s.positions),
+            Self::Shape(s) => Some(s.points),
+            _ => None,
+        }
     }
 
     /// The node transform of a node-like object.
@@ -762,6 +1015,7 @@ impl Kind {
             Self::Node(n) => Some(&n.node),
             Self::Bone(b) => Some(&b.node),
             Self::Sprite(s) => Some(&s.node),
+            Self::Shape(s) => Some(&s.node),
             _ => None,
         }
     }

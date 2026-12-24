@@ -22,19 +22,31 @@ pub enum OrieAction {
     Undo,
     Redo,
     DeleteSelected,
+    CopyKeys,
+    PasteKeys,
+    DuplicateKeys,
+    SelectAllKeys,
+    Settings,
     KeyboardShortcuts,
     ToolSelect,
-    ToolMesh,
+    ToolReshape,
     ToolPinPaint,
+    ToolPen,
+    ToolRectangle,
+    ToolEllipse,
     TogglePreview,
     FitView,
     ResetLayout,
     KeyPose,
     TogglePlay,
+    PreviousFrame,
+    NextFrame,
+    NudgeKeysLeft,
+    NudgeKeysRight,
 }
 
 impl OrieAction {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 30] = [
         Self::NewProject,
         Self::OpenProject,
         Self::SaveProject,
@@ -44,15 +56,27 @@ impl OrieAction {
         Self::Undo,
         Self::Redo,
         Self::DeleteSelected,
+        Self::CopyKeys,
+        Self::PasteKeys,
+        Self::DuplicateKeys,
+        Self::SelectAllKeys,
+        Self::Settings,
         Self::KeyboardShortcuts,
         Self::ToolSelect,
-        Self::ToolMesh,
+        Self::ToolReshape,
         Self::ToolPinPaint,
+        Self::ToolPen,
+        Self::ToolRectangle,
+        Self::ToolEllipse,
         Self::TogglePreview,
         Self::FitView,
         Self::ResetLayout,
         Self::KeyPose,
         Self::TogglePlay,
+        Self::PreviousFrame,
+        Self::NextFrame,
+        Self::NudgeKeysLeft,
+        Self::NudgeKeysRight,
     ];
 
     pub fn id(self) -> &'static str {
@@ -66,15 +90,27 @@ impl OrieAction {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::DeleteSelected => "delete_selected",
+            Self::Settings => "settings",
             Self::KeyboardShortcuts => "keyboard_shortcuts",
             Self::ToolSelect => "tool_select",
-            Self::ToolMesh => "tool_mesh",
+            Self::ToolReshape => "tool_reshape",
             Self::ToolPinPaint => "tool_pin_paint",
+            Self::ToolPen => "tool_pen",
+            Self::ToolRectangle => "tool_rectangle",
+            Self::ToolEllipse => "tool_ellipse",
             Self::TogglePreview => "toggle_preview",
             Self::FitView => "fit_view",
             Self::ResetLayout => "reset_layout",
             Self::KeyPose => "key_pose",
             Self::TogglePlay => "toggle_play",
+            Self::CopyKeys => "copy_keys",
+            Self::PasteKeys => "paste_keys",
+            Self::DuplicateKeys => "duplicate_keys",
+            Self::SelectAllKeys => "select_all_keys",
+            Self::PreviousFrame => "previous_frame",
+            Self::NextFrame => "next_frame",
+            Self::NudgeKeysLeft => "nudge_keys_left",
+            Self::NudgeKeysRight => "nudge_keys_right",
         }
     }
 
@@ -93,15 +129,27 @@ impl OrieAction {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::DeleteSelected => "Delete",
+            Self::Settings => "Settings...",
             Self::KeyboardShortcuts => "Keyboard Shortcuts...",
             Self::ToolSelect => "Select Tool",
-            Self::ToolMesh => "Mesh Tool",
+            Self::ToolReshape => "Reshape Tool",
             Self::ToolPinPaint => "Pin Paint Tool",
-            Self::TogglePreview => "Toggle Preview",
+            Self::ToolPen => "Pen Tool",
+            Self::ToolRectangle => "Rectangle Tool",
+            Self::ToolEllipse => "Ellipse Tool",
+            Self::TogglePreview => "Preview",
             Self::FitView => "Fit View",
             Self::ResetLayout => "Reset Layout",
             Self::KeyPose => "Key Pose",
             Self::TogglePlay => "Play / Pause",
+            Self::CopyKeys => "Copy Keys",
+            Self::PasteKeys => "Paste Keys",
+            Self::DuplicateKeys => "Duplicate Keys",
+            Self::SelectAllKeys => "Select All Keys",
+            Self::PreviousFrame => "Previous Frame",
+            Self::NextFrame => "Next Frame",
+            Self::NudgeKeysLeft => "Move Keys Back a Frame",
+            Self::NudgeKeysRight => "Move Keys On a Frame",
         }
     }
 
@@ -114,10 +162,28 @@ impl OrieAction {
             | Self::SaveProjectAs
             | Self::ExportOrie
             | Self::ImportImage => "File",
-            Self::Undo | Self::Redo | Self::DeleteSelected | Self::KeyboardShortcuts => "Edit",
-            Self::ToolSelect | Self::ToolMesh | Self::ToolPinPaint => "Tools",
+            Self::Undo
+            | Self::Redo
+            | Self::DeleteSelected
+            | Self::CopyKeys
+            | Self::PasteKeys
+            | Self::DuplicateKeys
+            | Self::SelectAllKeys
+            | Self::Settings
+            | Self::KeyboardShortcuts => "Edit",
+            Self::ToolSelect
+            | Self::ToolReshape
+            | Self::ToolPinPaint
+            | Self::ToolPen
+            | Self::ToolRectangle
+            | Self::ToolEllipse => "Tools",
             Self::TogglePreview | Self::FitView | Self::ResetLayout => "View",
-            Self::KeyPose | Self::TogglePlay => "Animation",
+            Self::KeyPose
+            | Self::TogglePlay
+            | Self::PreviousFrame
+            | Self::NextFrame
+            | Self::NudgeKeysLeft
+            | Self::NudgeKeysRight => "Animation",
         }
     }
 
@@ -128,16 +194,28 @@ impl OrieAction {
             self,
             Self::DeleteSelected
                 | Self::ToolSelect
-                | Self::ToolMesh
+                | Self::ToolReshape
                 | Self::ToolPinPaint
+                | Self::ToolPen
+                | Self::ToolRectangle
+                | Self::ToolEllipse
                 | Self::KeyPose
                 | Self::TogglePlay
+                | Self::CopyKeys
+                | Self::PasteKeys
+                | Self::DuplicateKeys
+                | Self::SelectAllKeys
+                | Self::PreviousFrame
+                | Self::NextFrame
+                | Self::NudgeKeysLeft
+                | Self::NudgeKeysRight
         )
     }
 
     pub fn default_bindings(self) -> Vec<KeyStroke> {
         let key = |k: &str| KeyStroke::new(Modifiers::NONE, k);
         let ctrl = |k: &str| KeyStroke::new(Modifiers::new(true, false, false, false), k);
+        let alt = |k: &str| KeyStroke::new(Modifiers::new(false, false, true, false), k);
         let ctrl_shift = |k: &str| KeyStroke::new(Modifiers::new(true, true, false, false), k);
         match self {
             Self::NewProject => vec![ctrl("n")],
@@ -149,18 +227,30 @@ impl OrieAction {
             Self::Undo => vec![ctrl("z")],
             Self::Redo => vec![ctrl_shift("z"), ctrl("y")],
             Self::DeleteSelected => vec![key("delete"), key("backspace")],
+            Self::Settings => vec![ctrl(",")],
             Self::KeyboardShortcuts => vec![KeyStroke::new(
                 Modifiers::new(true, false, true, false),
                 "k",
             )],
             Self::ToolSelect => vec![key("1")],
-            Self::ToolMesh => vec![key("2")],
+            Self::ToolReshape => vec![key("2")],
             Self::ToolPinPaint => vec![key("3")],
+            Self::ToolPen => vec![key("4")],
+            Self::ToolRectangle => vec![key("5")],
+            Self::ToolEllipse => vec![key("6")],
             Self::TogglePreview => vec![key("tab")],
             Self::FitView => vec![key("f")],
             Self::ResetLayout => Vec::new(),
             Self::KeyPose => vec![key("k")],
             Self::TogglePlay => vec![key("space")],
+            Self::CopyKeys => vec![ctrl("c")],
+            Self::PasteKeys => vec![ctrl("v")],
+            Self::DuplicateKeys => vec![ctrl("d")],
+            Self::SelectAllKeys => vec![ctrl("a")],
+            Self::PreviousFrame => vec![key("left")],
+            Self::NextFrame => vec![key("right")],
+            Self::NudgeKeysLeft => vec![alt("left")],
+            Self::NudgeKeysRight => vec![alt("right")],
         }
     }
 }

@@ -5,6 +5,7 @@
 //! authoring operations, file persistence, `.orie` export, and in-memory
 //! compilation into an [`orie_runtime::File`].
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,17 +14,31 @@ use anyhow::{Context, Result, bail};
 use glam::{Affine2, Vec2};
 use orie_format::{
     AccessorData, AnimationState, Blend1D, Blend2D, BlendMode, BlendPoint1D, BlendPoint2D, Bone,
-    BoneDynamics, ClipMask, Condition, ConditionOp, DirectEntry, EmitEvent, FireTrigger,
-    FollowWhen, HitArea, HitShape, Interpolation, Kind, Layer, LayerBlend, LoopMode, Node,
-    NodeProps, PointerEvent, PointerFollow, Project, ProjectNode, SetInput, Skin, SkinBone,
+    BoneDynamics, ClipMask, Condition, ConditionOp, DecodedImages, DirectEntry, DrawProps, EmitEvent, FireTrigger,
+    FollowWhen, HitArea, HitShape, Kind, Layer, LayerBlend, LoopMode, Node,
+    NodeProps, PointerEvent, PointerFollow, Project, ProjectNode, SetInput, Shape, Skin, SkinBone,
     SoftBody, Sprite, Texture, Transition, dir, orie_file,
 };
 use orie_runtime::File;
+use orie_shell_state::Settings;
 
 use crate::interactions::{self, RefPool};
-use crate::timeline::{self, TimelineSnapshot};
+use crate::timeline::{self, Curves};
 
-const MAX_UNDO_HISTORY: usize = 100;
+mod draw;
+mod keyframing;
+mod paths;
+mod reshape;
+mod tree;
+
+use draw::Drawing;
+pub use draw::{Figure, ShapeStyle};
+use keyframing::Keyframing;
+pub use reshape::{Element, OutlineView};
+use reshape::Reshape;
+use tree::Folds;
+pub use tree::Place;
+
 const UNDO_MERGE_WINDOW: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,10 +51,49 @@ pub enum EditorMode {
 pub enum EditTool {
     /// Click to select sprites/bones; drag to move selected node or rotate/resize bone tip.
     Select,
-    /// Drag individual vertices of the selected sprite's mesh.
-    Mesh,
+    /// Drag the points, edges, faces or handles the selected object is made of.
+    Reshape,
     /// Brush-paint `SoftBody` pin weights (`0` free .. `1` pinned) on sprite vertices.
     PinPaint,
+    /// Draw a path anchor by anchor.
+    Pen,
+    /// Drag to draw a rectangle or an ellipse.
+    Rectangle,
+    Ellipse,
+}
+
+impl EditTool {
+    pub const ALL: [Self; 6] = [
+        Self::Select,
+        Self::Reshape,
+        Self::PinPaint,
+        Self::Pen,
+        Self::Rectangle,
+        Self::Ellipse,
+    ];
+
+    /// Names it for the shell.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Select => "select",
+            Self::Reshape => "reshape",
+            Self::PinPaint => "pin-paint",
+            Self::Pen => "pen",
+            Self::Rectangle => "rectangle",
+            Self::Ellipse => "ellipse",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Select => "Select",
+            Self::Reshape => "Reshape",
+            Self::PinPaint => "Pin Paint",
+            Self::Pen => "Pen",
+            Self::Rectangle => "Rectangle",
+            Self::Ellipse => "Ellipse",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,12 +102,11 @@ enum UndoMergeKey {
     Transform(NodePath),
     BoneLength(NodePath),
     BoneTip(NodePath),
-    SpriteProps(NodePath),
+    DrawProps(NodePath),
     SoftBody(NodePath),
     BoneDynamics(NodePath),
     ClipMask(NodePath),
-    VertexEdit(NodePath, usize),
-    DeformEdit(usize, NodePath, usize),
+    ShapeStyle(NodePath),
     PinPaint(NodePath),
     AnimProps(usize),
     AnimKey(usize, String),
@@ -73,16 +126,6 @@ impl NodePath {
     pub fn root() -> Self {
         Self::Rig(Vec::new())
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutlinerRow {
-    pub path: NodePath,
-    pub label: String,
-    pub kind: String,
-    pub depth: usize,
-    pub hidden: bool,
-    pub locked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,11 +148,8 @@ pub struct TransformView {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpriteView {
-    pub draw_order: i32,
-    pub blend_mode: BlendMode,
     pub vertex_count: u32,
     pub has_soft_body: bool,
-    pub has_skin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -238,7 +278,10 @@ pub struct SelectedInspector {
     pub locked: bool,
     pub character: Option<CharacterPropsView>,
     pub transform: Option<TransformView>,
+    pub draw: Option<DrawProps>,
+    pub has_skin: bool,
     pub sprite: Option<SpriteView>,
+    pub shape: Option<ShapeStyle>,
     pub bone: Option<BoneView>,
     pub soft_body: Option<SoftBodyView>,
     pub bone_dynamics: Option<BoneDynamicsView>,
@@ -289,6 +332,13 @@ pub struct EditOverlayData {
     pub selected_bone_tip: Option<Vec2>,
     /// World-space AABB `(min, max)` of the active sprite, if any.
     pub selected_bounds: Option<(Vec2, Vec2)>,
+    /// The active vector path, if any.
+    pub outline: Option<OutlineView>,
+    /// The points of `selected_vertices` that are selected, and what of the
+    /// mesh they make up.
+    pub selected_points: Vec<usize>,
+    pub selected_edges: Vec<[usize; 2]>,
+    pub selected_faces: Vec<[usize; 3]>,
 }
 
 pub struct EditorSession {
@@ -300,14 +350,16 @@ pub struct EditorSession {
     tool: EditTool,
     pin_brush_radius: f32,
     pin_brush_value: f32,
-    active_anim_file: Option<usize>,
-    playhead: f32,
-    playing: bool,
-    play_reverse: bool,
-    auto_key: bool,
-    deform_mode: bool,
-    selected_key: Option<(usize, usize)>,
+    keyframing: Keyframing,
+    /// The project's images, decoded for the runtime.
+    images: RefCell<DecodedImages>,
+    reshape: Reshape,
+    drawing: Drawing,
+    folds: Folds,
+    /// A drag that is one undo step: whether it has made it.
+    gesture: Option<bool>,
     undo_stack: Vec<Project>,
+    undo_steps: usize,
     redo_stack: Vec<Project>,
     last_merge: Option<(UndoMergeKey, Instant)>,
     status_text: String,
@@ -317,8 +369,15 @@ pub struct EditorSession {
 }
 
 impl EditorSession {
+    #[cfg(test)]
     pub fn new_blank() -> Self {
-        let project = Project::new("Untitled", 512.0, 512.0);
+        Self::new_sized(Settings::default().canvas)
+    }
+
+    /// An empty character of this size.
+    pub fn new_sized(canvas: [u32; 2]) -> Self {
+        let [width, height] = canvas.map(|side| side as f32);
+        let project = Project::new("Untitled", width, height);
         Self {
             project,
             project_path: None,
@@ -328,14 +387,14 @@ impl EditorSession {
             tool: EditTool::Select,
             pin_brush_radius: 32.0,
             pin_brush_value: 1.0,
-            active_anim_file: None,
-            playhead: 0.0,
-            playing: false,
-            play_reverse: false,
-            auto_key: false,
-            deform_mode: false,
-            selected_key: None,
+            keyframing: Keyframing::default(),
+            images: RefCell::default(),
+            reshape: Reshape::default(),
+            drawing: Drawing::default(),
+            folds: Folds::default(),
+            gesture: None,
             undo_stack: Vec::new(),
+            undo_steps: Settings::default().undo_steps,
             redo_stack: Vec::new(),
             last_merge: None,
             status_text: "New character".into(),
@@ -357,14 +416,14 @@ impl EditorSession {
             tool: EditTool::Select,
             pin_brush_radius: 32.0,
             pin_brush_value: 1.0,
-            active_anim_file: None,
-            playhead: 0.0,
-            playing: false,
-            play_reverse: false,
-            auto_key: false,
-            deform_mode: false,
-            selected_key: None,
+            keyframing: Keyframing::default(),
+            images: RefCell::default(),
+            reshape: Reshape::default(),
+            drawing: Drawing::default(),
+            folds: Folds::default(),
+            gesture: None,
             undo_stack: Vec::new(),
+            undo_steps: Settings::default().undo_steps,
             redo_stack: Vec::new(),
             last_merge: None,
             status_text: format!("Opened {name}"),
@@ -374,13 +433,13 @@ impl EditorSession {
     }
 
     /// Opens the path passed on the CLI, or falls back to the bundled sample
-    /// character when running inside the repository, or a blank character.
-    pub fn open_initial(cli_path: Option<&Path>) -> Self {
+    /// character when running inside the repository, or an empty character.
+    pub fn open_initial(cli_path: Option<&Path>, canvas: [u32; 2]) -> Self {
         if let Some(path) = cli_path {
             match Self::open(path) {
                 Ok(session) => return session,
                 Err(err) => {
-                    let mut blank = Self::new_blank();
+                    let mut blank = Self::new_sized(canvas);
                     blank.set_error(format!("{err:#}"));
                     return blank;
                 }
@@ -392,7 +451,7 @@ impl EditorSession {
         {
             return session;
         }
-        Self::new_blank()
+        Self::new_sized(canvas)
     }
 
     pub fn project(&self) -> &Project {
@@ -412,6 +471,7 @@ impl EditorSession {
     }
 
     pub fn toggle_mode(&mut self) -> EditorMode {
+        self.finish_pen();
         self.mode = match self.mode {
             EditorMode::Edit => EditorMode::Preview,
             EditorMode::Preview => EditorMode::Edit,
@@ -424,6 +484,8 @@ impl EditorSession {
     }
 
     pub fn set_tool(&mut self, tool: EditTool) {
+        self.finish_pen();
+        self.end_gesture();
         self.tool = tool;
     }
 
@@ -511,15 +573,27 @@ impl EditorSession {
 
     fn push_undo_snapshot(&mut self) {
         self.undo_stack.push(self.project.clone());
-        if self.undo_stack.len() > MAX_UNDO_HISTORY {
-            self.undo_stack.remove(0);
-        }
+        self.trim_undo();
         self.redo_stack.clear();
+    }
+
+    /// Forgets the oldest edits beyond what is kept.
+    fn trim_undo(&mut self) {
+        let extra = self.undo_stack.len().saturating_sub(self.undo_steps);
+        self.undo_stack.drain(..extra);
+    }
+
+    /// How many edits can be undone from now on.
+    pub fn set_undo_steps(&mut self, steps: usize) {
+        self.undo_steps = steps;
+        self.trim_undo();
     }
 
     fn mark_mutated(&mut self) {
         self.dirty = true;
         self.revision += 1;
+        self.show_selected();
+        self.refresh_keyframing();
     }
 
     pub fn undo(&mut self) -> bool {
@@ -548,18 +622,24 @@ impl EditorSession {
         true
     }
 
-    pub fn replace_with_new(&mut self) {
-        let next_rev = self.revision + 1;
-        *self = Self::new_blank();
-        self.revision = next_rev;
+    pub fn replace_with_new(&mut self, canvas: [u32; 2]) {
+        self.replace_with(Self::new_sized(canvas));
     }
 
     pub fn replace_with_open(&mut self, path: &Path) -> Result<()> {
-        let opened = Self::open(path)?;
-        let next_rev = self.revision + 1;
-        *self = opened;
-        self.revision = next_rev;
+        self.replace_with(Self::open(path)?);
         Ok(())
+    }
+
+    /// Goes on with another character in the same window.
+    fn replace_with(&mut self, other: Self) {
+        let revision = self.revision + 1;
+        let previous = std::mem::replace(self, other);
+        self.revision = revision;
+        self.keyframing.keep_view(previous.keyframing);
+        self.drawing.style = previous.drawing.style;
+        self.undo_steps = previous.undo_steps;
+        self.refresh_keyframing();
     }
 
     pub fn save(&mut self) -> Result<PathBuf> {
@@ -603,7 +683,7 @@ impl EditorSession {
     pub fn compile_runtime(&self) -> Result<Arc<File>> {
         let document = self
             .project
-            .to_document()
+            .to_document_with(&mut self.images.borrow_mut())
             .context("compiling project to runtime document")?;
         File::from_document(document).context("building runtime character file")
     }
@@ -632,36 +712,10 @@ impl EditorSession {
         {
             self.selected = Some(NodePath::root());
         }
-        if let Some(file) = self.active_anim_file
-            && !self
-                .project
-                .files
-                .get(file)
-                .is_some_and(|f| matches!(f.root.kind, Kind::Animation(_)))
-        {
-            self.active_anim_file = None;
-            self.playing = false;
-            self.selected_key = None;
-        }
-    }
-
-    pub fn outliner_rows(&self) -> Vec<OutlinerRow> {
-        let mut rows = Vec::new();
-        let mut indices = Vec::new();
-        push_outliner_rows(&self.project.rig, None, &mut indices, 0, &mut rows);
-        for (file_idx, split) in self.project.files.iter().enumerate() {
-            indices.clear();
-            push_outliner_rows(&split.root, Some(file_idx), &mut indices, 1, &mut rows);
-        }
-        rows
-    }
-
-    pub fn selected_row_index(&self) -> Option<usize> {
-        let sel = self.selected.as_ref()?;
-        self.outliner_rows().iter().position(|r| &r.path == sel)
     }
 
     pub fn select_row(&mut self, row_index: usize) {
+        self.finish_pen();
         if let Some(row) = self.outliner_rows().into_iter().nth(row_index) {
             self.selected = Some(row.path);
             self.last_merge = None;
@@ -672,6 +726,7 @@ impl EditorSession {
         if self.node_at(&path).is_some() {
             self.selected = Some(path);
             self.last_merge = None;
+            self.show_selected();
         }
     }
 
@@ -709,17 +764,8 @@ impl EditorSession {
             }),
             _ => None,
         };
-        let anim_node = self
-            .active_anim_file
-            .and_then(|f| self.project.files.get(f))
-            .map(|f| &f.root);
         let transform = node.kind.node().map(|n| {
-            let mut p = *n;
-            if let Some(anim) = anim_node
-                && !node.id.is_empty()
-            {
-                apply_anim_props(anim, &node.id, self.playhead, &mut p);
-            }
+            let p = self.posed(&node.id, *n);
             TransformView {
                 x: p.x,
                 y: p.y,
@@ -729,10 +775,13 @@ impl EditorSession {
                 opacity: p.opacity,
             }
         });
+        let draw = node.kind.draw().copied();
+        let shape = match &node.kind {
+            Kind::Shape(shape) => Some(ShapeStyle::of(shape)),
+            _ => None,
+        };
         let sprite = match &node.kind {
-            Kind::Sprite(s) => Some(SpriteView {
-                draw_order: s.draw_order,
-                blend_mode: s.blend_mode,
+            Kind::Sprite(_) => Some(SpriteView {
                 vertex_count: node
                     .get_accessor(Sprite::KEY_POSITIONS)
                     .map_or(0, |a| a.count),
@@ -740,7 +789,6 @@ impl EditorSession {
                     .children
                     .iter()
                     .any(|c| matches!(c.kind, Kind::SoftBody(_))),
-                has_skin: node.children.iter().any(|c| matches!(c.kind, Kind::Skin(_))),
             }),
             _ => None,
         };
@@ -908,7 +956,10 @@ impl EditorSession {
             locked: node.locked,
             character,
             transform,
+            draw,
+            has_skin: node.children.iter().any(|c| matches!(c.kind, Kind::Skin(_))),
             sprite,
+            shape,
             bone,
             soft_body,
             bone_dynamics,
@@ -939,27 +990,6 @@ impl EditorSession {
             can_outdent,
             can_indent,
         })
-    }
-
-    fn hierarchy_capabilities(&self, path: &NodePath) -> (bool, bool, bool, bool) {
-        let NodePath::Rig(indices) = path else {
-            return (false, false, false, false);
-        };
-        let Some((&idx, parent_idx)) = indices.split_last() else {
-            return (false, false, false, false);
-        };
-        let Some(parent) = walk_node(&self.project.rig, parent_idx) else {
-            return (false, false, false, false);
-        };
-        let node = &parent.children[idx];
-        let is_spatial = matches!(node.kind, Kind::Node(_) | Kind::Sprite(_) | Kind::Bone(_));
-        let can_up = idx > 0;
-        let can_down = idx + 1 < parent.children.len();
-        let can_outdent = is_spatial && !parent_idx.is_empty();
-        let can_indent = is_spatial
-            && idx > 0
-            && is_spatial_container(&parent.children[idx - 1].kind);
-        (can_up, can_down, can_outdent, can_indent)
     }
 
     pub fn set_selected_name(&mut self, name: String) -> bool {
@@ -1043,7 +1073,7 @@ impl EditorSession {
         };
         let rotation = rotation_deg.to_radians();
         let opacity = opacity.clamp(0.0, 1.0);
-        if self.auto_key && self.active_anim_file.is_some() {
+        if self.records_transforms() {
             return self.write_animated_transform(
                 &path,
                 NodeProps {
@@ -1085,23 +1115,24 @@ impl EditorSession {
         true
     }
 
-    pub fn set_selected_sprite_props(&mut self, draw_order: i32, blend_mode: BlendMode) -> bool {
+    pub fn set_selected_draw_props(&mut self, draw_order: i32, blend_mode: BlendMode) -> bool {
         let Some(path) = self.selected.clone() else {
             return false;
         };
-        let unchanged = self.node_at(&path).is_none_or(|n| match &n.kind {
-            Kind::Sprite(s) => s.draw_order == draw_order && s.blend_mode == blend_mode,
-            _ => true,
-        });
-        if unchanged {
+        let new = DrawProps {
+            draw_order,
+            blend_mode,
+        };
+        let old = self.node_at(&path).and_then(|n| n.kind.draw());
+        if old.is_none_or(|old| *old == new) {
             return false;
         }
-        self.record_undo_mergeable(UndoMergeKey::SpriteProps(path.clone()));
+        self.record_undo_mergeable(UndoMergeKey::DrawProps(path.clone()));
         if let Some(node) = self.node_at_mut(&path)
-            && let Kind::Sprite(s) = &mut node.kind
+            && let Kind::Sprite(Sprite { draw, .. }) | Kind::Shape(Shape { draw, .. }) =
+                &mut node.kind
         {
-            s.draw_order = draw_order;
-            s.blend_mode = blend_mode;
+            *draw = new;
         }
         self.mark_mutated();
         true
@@ -1464,7 +1495,7 @@ impl EditorSession {
         if !matches!(&node.kind, Kind::HitArea(h) if h.shape != shape) {
             return false;
         }
-        let fallback_sprite = interactions::candidates(&self.project, RefPool::Sprites)
+        let fallback_sprite = interactions::candidates(&self.project, RefPool::Drawn)
             .into_iter()
             .next()
             .map(|c| c.id);
@@ -1598,7 +1629,7 @@ impl EditorSession {
                         .unwrap_or(""),
                     _ => "",
                 };
-                let mut list = interactions::candidates(&self.project, RefPool::Sprites);
+                let mut list = interactions::candidates(&self.project, RefPool::Drawn);
                 list.retain(|c| c.id != parent_id);
                 (ClipMask::KEY_SOURCE, list, false)
             }
@@ -1664,7 +1695,7 @@ impl EditorSession {
             ),
             ("mesh", Kind::HitArea(_)) => (
                 HitArea::KEY_MESH,
-                interactions::candidates(&self.project, RefPool::Sprites),
+                interactions::candidates(&self.project, RefPool::Drawn),
                 false,
             ),
             ("input", Kind::SetInput(_)) => (
@@ -2213,7 +2244,7 @@ impl EditorSession {
         match &self.selected {
             Some(NodePath::Rig(indices))
                 if walk_node(&self.project.rig, indices)
-                    .is_some_and(|n| is_spatial_container(&n.kind)) =>
+                    .is_some_and(|n| tree::holds_spatial(&n.kind)) =>
             {
                 indices.clone()
             }
@@ -2307,7 +2338,7 @@ impl EditorSession {
         let tex_rel = unique_texture_path(&self.project, &stem);
         let bin_rel = format!("meshes/{sprite_id}.bin");
 
-        self.project.textures.insert(tex_rel.clone(), png_bytes);
+        self.project.textures.insert(tex_rel.clone(), png_bytes.into());
         let tex_node = ProjectNode::new(
             &tex_id,
             &stem,
@@ -2418,9 +2449,11 @@ impl EditorSession {
                 }
             }
         }
-        timeline::resize_deform_tracks(&mut self.project, &sprite_id, positions.len());
+        timeline::map_deform_tracks(&mut self.project, &sprite_id, |_| {
+            vec![Vec2::ZERO; positions.len()]
+        });
         if has_skin {
-            let _ = self.recompute_skin_for_sprite(&sprite_path);
+            let _ = self.recompute_skin(&sprite_path);
         }
         self.mark_mutated();
         self.set_status(format!(
@@ -2524,25 +2557,25 @@ impl EditorSession {
         Some(path)
     }
 
-    /// Auto-binds the active `Sprite` to all `Bone`s in the rig using smooth
-    /// inverse-distance weights (up to 4 nearest bones per vertex).
+    /// Auto-binds the active `Sprite` or `Shape` to all `Bone`s in the rig using
+    /// smooth inverse-distance weights (up to 4 nearest bones per point).
     pub fn auto_bind_skin_to_selected(&mut self) -> Result<NodePath> {
-        let Some(sprite_path) = self.active_sprite_rig_path() else {
-            bail!("select a Sprite first");
+        let Some(drawn_path) = self.active_drawn_rig_path() else {
+            bail!("select a Sprite or Shape first");
         };
         let bones = self.collect_rig_bones();
         if bones.is_empty() {
             bail!("add at least one Bone before binding a Skin");
         }
         self.record_undo();
-        let skin_path = self.recompute_skin_for_sprite(&sprite_path)?;
+        let skin_path = self.recompute_skin(&drawn_path)?;
         self.selected = Some(skin_path.clone());
         self.mark_mutated();
         self.set_status(format!("Bound Skin to {} bone(s)", bones.len()));
         Ok(skin_path)
     }
 
-    fn recompute_skin_for_sprite(&mut self, sprite_path: &[usize]) -> Result<NodePath> {
+    fn recompute_skin(&mut self, drawn_path: &[usize]) -> Result<NodePath> {
         // Ensure every bone has a non-empty stable ID so SkinBone can reference it.
         let mut bone_paths_needing_id = Vec::new();
         collect_bones_missing_id(&self.project.rig, &mut Vec::new(), &mut bone_paths_needing_id);
@@ -2557,19 +2590,29 @@ impl EditorSession {
         if bones.is_empty() {
             bail!("no bones in rig");
         }
-        let sprite_world = self.world_transform_of_rig_path(sprite_path);
-        let sprite = walk_node(&self.project.rig, sprite_path).context("sprite missing")?;
-        let pos_acc = sprite
-            .get_accessor(Sprite::KEY_POSITIONS)
-            .context("sprite has no positions")?;
-        let bin_file = pos_acc.file.clone();
-        let local_pts = pos_acc.as_vec2();
+        // Bones hold on to what they move in the setup pose.
+        let world = self.setup_world_of_rig_path(drawn_path);
+        let node = walk_node(&self.project.rig, drawn_path).context("object missing")?;
+        let points = reshape::points_key(&node.kind)
+            .and_then(|key| node.get_accessor(key))
+            .context("object has no points")?;
+        let bin_file = points.file.clone();
+        let mut local_pts = points.as_vec2();
+        // A handle hangs on the bones of its anchor, so smooth stays smooth.
+        if let Some(path) = node.get_path() {
+            let contours = paths::contours(&path);
+            for anchor in contours.iter().flat_map(|c| &c.anchors) {
+                for point in anchor.all() {
+                    local_pts[point] = path.points()[anchor.at];
+                }
+            }
+        }
 
         let mut bone_indices = Vec::with_capacity(local_pts.len());
         let mut weights = Vec::with_capacity(local_pts.len());
 
         for pt in local_pts {
-            let wp = sprite_world.transform_point2(pt);
+            let wp = world.transform_point2(pt);
             let mut scored: Vec<(usize, f32)> = bones
                 .iter()
                 .enumerate()
@@ -2615,8 +2658,8 @@ impl EditorSession {
             skin_node.children.push(sb);
         }
 
-        let sprite_mut = walk_node_mut(&mut self.project.rig, sprite_path).context("sprite missing")?;
-        let mut skin_rig_path = sprite_path.to_vec();
+        let sprite_mut = walk_node_mut(&mut self.project.rig, drawn_path).context("sprite missing")?;
+        let mut skin_rig_path = drawn_path.to_vec();
         if let Some(existing) = sprite_mut
             .children
             .iter()
@@ -2632,20 +2675,21 @@ impl EditorSession {
         Ok(NodePath::Rig(skin_rig_path))
     }
 
-    /// Attaches a `ClipMask` referencing the first other `Sprite` in the rig.
+    /// Attaches a `ClipMask` to the active `Sprite` or `Shape`, referencing the
+    /// first other one in the rig.
     pub fn add_clip_mask_to_selected(&mut self) -> Option<NodePath> {
-        let sprite_path = self.active_sprite_rig_path()?;
-        let self_id = walk_node(&self.project.rig, &sprite_path)?.id.clone();
-        let mut other_sprite_id = None;
-        find_first_other_sprite(&self.project.rig, &self_id, &mut other_sprite_id);
-        let Some(source_id) = other_sprite_id else {
-            self.set_error("Need another Sprite with an ID to use as a ClipMask");
+        let drawn_path = self.active_drawn_rig_path()?;
+        let self_id = walk_node(&self.project.rig, &drawn_path)?.id.clone();
+        let mut other_id = None;
+        find_first_other_drawn(&self.project.rig, &self_id, &mut other_id);
+        let Some(source_id) = other_id else {
+            self.set_error("Need another Sprite or Shape with an ID to use as a ClipMask");
             return None;
         };
         self.record_undo();
         let mut mask = ProjectNode::new("", "clip", Kind::ClipMask(ClipMask::default()));
         mask.set_ref(ClipMask::KEY_SOURCE, &source_id);
-        let mut child_path = sprite_path;
+        let mut child_path = drawn_path;
         let parent = walk_node_mut(&mut self.project.rig, &child_path)?;
         let idx = parent.children.len();
         parent.children.push(mask);
@@ -2655,99 +2699,6 @@ impl EditorSession {
         self.mark_mutated();
         self.set_status(format!("Added ClipMask from `{source_id}`"));
         Some(path)
-    }
-
-    /// Moves the selected rig node up (`-1`) or down (`+1`) among its siblings.
-    pub fn move_selected_sibling(&mut self, delta: isize) -> bool {
-        let Some(NodePath::Rig(mut indices)) = self.selected.clone() else {
-            return false;
-        };
-        let Some((&idx, parent_idx)) = indices.split_last() else {
-            return false;
-        };
-        let target = idx as isize + delta;
-        let Some(parent) = walk_node(&self.project.rig, parent_idx) else {
-            return false;
-        };
-        if target < 0 || (target as usize) >= parent.children.len() {
-            return false;
-        }
-        let target = target as usize;
-        self.record_undo();
-        let parent_mut = walk_node_mut(&mut self.project.rig, parent_idx).expect("parent exists");
-        parent_mut.children.swap(idx, target);
-        *indices.last_mut().unwrap() = target;
-        self.selected = Some(NodePath::Rig(indices));
-        self.mark_mutated();
-        true
-    }
-
-    /// Reparents the selected spatial node into its immediately preceding sibling
-    /// (`indent = true`) or up one level to its grandparent (`indent = false`),
-    /// preserving its world transform so it stays stationary on canvas.
-    pub fn reparent_selected_step(&mut self, indent: bool) -> bool {
-        let Some(NodePath::Rig(indices)) = self.selected.clone() else {
-            return false;
-        };
-        let Some((&idx, parent_idx)) = indices.split_last() else {
-            return false;
-        };
-        let Some(node) = walk_node(&self.project.rig, &indices) else {
-            return false;
-        };
-        if !matches!(node.kind, Kind::Node(_) | Kind::Sprite(_) | Kind::Bone(_)) {
-            return false;
-        }
-
-        let target_parent_path: Vec<usize> = if indent {
-            if idx == 0 {
-                return false;
-            }
-            let mut p = parent_idx.to_vec();
-            p.push(idx - 1);
-            if !walk_node(&self.project.rig, &p)
-                .is_some_and(|n| is_spatial_container(&n.kind))
-            {
-                return false;
-            }
-            p
-        } else {
-            if parent_idx.is_empty() {
-                return false;
-            }
-            parent_idx[..parent_idx.len() - 1].to_vec()
-        };
-
-        let old_world = self.world_transform_of_rig_path(&indices);
-        let new_parent_world = self.world_transform_of_rig_path(&target_parent_path);
-
-        self.record_undo();
-        let mut removed = walk_node_mut(&mut self.project.rig, parent_idx)
-            .expect("parent exists")
-            .children
-            .remove(idx);
-
-        // Preserve world position/rotation/scale in the new parent's local space.
-        let rel = new_parent_world.inverse() * old_world;
-        if let Some(props) = node_props_mut(&mut removed.kind) {
-            let (scale, angle, translation) = decompose_affine2(rel);
-            props.x = translation.x;
-            props.y = translation.y;
-            props.rotation = angle;
-            props.scale_x = scale.x;
-            props.scale_y = scale.y;
-        }
-
-        let new_parent =
-            walk_node_mut(&mut self.project.rig, &target_parent_path).expect("target parent");
-        let new_idx = new_parent.children.len();
-        new_parent.children.push(removed);
-        let mut new_path = target_parent_path;
-        new_path.push(new_idx);
-        self.selected = Some(NodePath::Rig(new_path));
-        self.mark_mutated();
-        self.set_status(if indent { "Nested under sibling" } else { "Moved up one level" });
-        true
     }
 
     /// Deletes the currently selected node (unless it is the root `Character`).
@@ -2826,6 +2777,14 @@ impl EditorSession {
             let Some(node) = walk_node(&self.project.rig, &spath) else {
                 continue;
             };
+            if let (Kind::Shape(shape), Some(path)) = (&node.kind, node.get_path()) {
+                let at = world.inverse().transform_point2(char_pos);
+                let scale = world.matrix2.determinant().abs().sqrt().max(1e-6);
+                if shape_contains(shape, &path, at, 1.0 / (zoom.max(0.1) * scale)) {
+                    return Some(NodePath::Rig(spath));
+                }
+                continue;
+            }
             if let (Some(pos_acc), Some(tri_acc)) = (
                 node.get_accessor(Sprite::KEY_POSITIONS),
                 node.get_accessor(Sprite::KEY_TRIANGLES),
@@ -2877,13 +2836,8 @@ impl EditorSession {
         if local_delta.length_squared() < 1e-8 {
             return false;
         }
-        if self.auto_key && self.active_anim_file.is_some() {
-            let mut props = *node.kind.node().expect("checked above");
-            if let Some(anim) = self.active_anim_file.and_then(|f| self.project.files.get(f))
-                && !node.id.is_empty()
-            {
-                apply_anim_props(&anim.root, &node.id, self.playhead, &mut props);
-            }
+        if self.records_transforms() {
+            let mut props = self.posed(&node.id, *node.kind.node().expect("checked above"));
             props.x += local_delta.x;
             props.y += local_delta.y;
             return self.write_animated_transform(&NodePath::Rig(indices), props);
@@ -2918,17 +2872,12 @@ impl EditorSession {
         let Some(setup_props) = node.kind.node() else {
             return false;
         };
-        let mut props = *setup_props;
-        if let Some(anim) = self.active_anim_file.and_then(|f| self.project.files.get(f))
-            && !node.id.is_empty()
-        {
-            apply_anim_props(&anim.root, &node.id, self.playhead, &mut props);
-        }
+        let mut props = self.posed(&node.id, *setup_props);
         let vec = tip_in_parent - Vec2::new(props.x, props.y);
         let len = vec.length().clamp(2.0, 2000.0);
         let angle = vec.y.atan2(vec.x);
 
-        if self.auto_key && self.active_anim_file.is_some() {
+        if self.records_transforms() {
             props.rotation = angle;
             return self.write_animated_transform(&NodePath::Rig(indices), props);
         }
@@ -2938,97 +2887,6 @@ impl EditorSession {
         {
             b.node.rotation = angle;
             b.length = len;
-        }
-        self.mark_mutated();
-        true
-    }
-
-    /// Picks the nearest vertex of the active sprite within screen grab radius.
-    pub fn pick_active_sprite_vertex(&self, char_pos: Vec2, zoom: f32) -> Option<usize> {
-        let max_dist = 12.0 / zoom.max(0.1);
-        let overlay = self.edit_overlay();
-        overlay
-            .selected_vertices
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &(p, _))| {
-                let d = p.distance(char_pos);
-                (d <= max_dist).then_some((i, d))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(i, _)| i)
-    }
-
-    /// Moves a single vertex of the active sprite so it lands at `char_pos`.
-    /// When `deform_mode` is on with an active animation, records a `KeyDeform`
-    /// vertex offset at the playhead instead of modifying the rest mesh.
-    pub fn move_active_sprite_vertex(&mut self, vertex_idx: usize, char_pos: Vec2) -> bool {
-        let Some(sprite_path) = self.active_sprite_rig_path() else {
-            return false;
-        };
-        let world = self.world_transform_of_rig_path(&sprite_path);
-        let local = world.inverse().transform_point2(char_pos);
-        let Some(sprite) = walk_node(&self.project.rig, &sprite_path) else {
-            return false;
-        };
-        if sprite.locked {
-            return false;
-        }
-        let Some(acc) = sprite.get_accessor(Sprite::KEY_POSITIONS) else {
-            return false;
-        };
-        let mut pts = acc.as_vec2();
-        if vertex_idx >= pts.len() {
-            return false;
-        }
-
-        if self.deform_mode
-            && let Some(anim_file) = self.active_anim_file
-        {
-            let rest = pts[vertex_idx];
-            let vertex_count = pts.len();
-            let sprite_id = self.ensure_rig_node_id(&sprite_path, "sprite");
-            let bin_file = {
-                let sp = walk_node(&self.project.rig, &sprite_path).expect("sprite exists");
-                timeline::sprite_bin_file(sp)
-            };
-            let mut offsets = timeline::sample_deform_offsets(
-                &self.project.files[anim_file].root,
-                &sprite_id,
-                vertex_count,
-                self.playhead,
-            );
-            offsets[vertex_idx] = local - rest;
-
-            self.record_undo_mergeable(UndoMergeKey::DeformEdit(
-                anim_file,
-                NodePath::Rig(sprite_path),
-                vertex_idx,
-            ));
-            let (t_idx, k_idx) = timeline::upsert_deform_key(
-                &mut self.project.files[anim_file].root,
-                &sprite_id,
-                &bin_file,
-                self.playhead,
-                &offsets,
-            );
-            self.selected_key = Some((t_idx, k_idx));
-            self.mark_mutated();
-            return true;
-        }
-
-        let bin_file = acc.file.clone();
-        pts[vertex_idx] = local;
-
-        self.record_undo_mergeable(UndoMergeKey::VertexEdit(
-            NodePath::Rig(sprite_path.clone()),
-            vertex_idx,
-        ));
-        if let Some(sprite) = walk_node_mut(&mut self.project.rig, &sprite_path) {
-            sprite.set_accessor(
-                Sprite::KEY_POSITIONS,
-                AccessorData::from_vec2(&bin_file, &pts),
-            );
         }
         self.mark_mutated();
         true
@@ -3103,199 +2961,7 @@ impl EditorSession {
         true
     }
 
-    // --- Timeline & Animation Authoring ---
-
-    pub fn timeline_snapshot(&self) -> TimelineSnapshot {
-        let animations = timeline::list_animations(&self.project);
-        let active_index = self
-            .active_anim_file
-            .and_then(|f| animations.iter().position(|a| a.file_index == f));
-        let active_entry = active_index.map(|i| &animations[i]);
-        let active_runtime_index = active_entry.map(|e| e.runtime_index);
-        let (duration, loop_mode, fps, tracks, selected_key) = match active_entry {
-            Some(entry) => {
-                let anim_node = &self.project.files[entry.file_index].root;
-                let tracks = timeline::track_rows(anim_node, entry.duration);
-                let sel = self
-                    .selected_key
-                    .and_then(|(t, k)| timeline::selected_key_info(anim_node, t, k));
-                (entry.duration, entry.loop_mode, entry.fps, tracks, sel)
-            }
-            None => (0.0, LoopMode::Loop, 60.0, Vec::new(), None),
-        };
-        TimelineSnapshot {
-            animations,
-            active_index,
-            active_runtime_index,
-            duration,
-            loop_mode,
-            fps,
-            playhead: self.playhead,
-            playing: self.playing,
-            auto_key: self.auto_key,
-            deform_mode: self.deform_mode,
-            tracks,
-            selected_key,
-        }
-    }
-
-    pub fn active_runtime_animation(&self) -> Option<(usize, f32)> {
-        let anim_file = self.active_anim_file?;
-        let animations = timeline::list_animations(&self.project);
-        let entry = animations.iter().find(|a| a.file_index == anim_file)?;
-        Some((entry.runtime_index, self.playhead))
-    }
-
-    pub fn is_timeline_playing(&self) -> bool {
-        self.playing && self.active_anim_file.is_some()
-    }
-
-    pub fn create_animation(&mut self) -> usize {
-        self.record_undo();
-        let split = timeline::make_new_animation(&self.project, "anim");
-        let name = split.root.name.clone();
-        let file_idx = self.project.files.len();
-        self.project.files.push(split);
-        self.active_anim_file = Some(file_idx);
-        self.playhead = 0.0;
-        self.playing = false;
-        self.play_reverse = false;
-        self.selected_key = None;
-        self.mark_mutated();
-        self.set_status(format!("Created animation `{name}`"));
-        file_idx
-    }
-
-    pub fn select_animation(&mut self, list_index: Option<usize>) {
-        let animations = timeline::list_animations(&self.project);
-        match list_index.and_then(|i| animations.get(i)) {
-            Some(entry) => {
-                self.active_anim_file = Some(entry.file_index);
-                self.playhead = self.playhead.clamp(0.0, entry.duration.max(0.0));
-                self.playing = false;
-                self.play_reverse = false;
-                self.selected_key = None;
-            }
-            None => {
-                self.active_anim_file = None;
-                self.playhead = 0.0;
-                self.playing = false;
-                self.play_reverse = false;
-                self.selected_key = None;
-            }
-        }
-    }
-
-    pub fn set_active_animation_props(
-        &mut self,
-        duration: f32,
-        loop_mode: LoopMode,
-        fps: f32,
-    ) -> bool {
-        let Some(file_idx) = self.active_anim_file else {
-            return false;
-        };
-        let duration = duration.clamp(0.0, 300.0);
-        let fps = fps.clamp(1.0, 240.0);
-        let unchanged = match &self.project.files[file_idx].root.kind {
-            Kind::Animation(a) => {
-                (a.duration - duration).abs() < 1e-4
-                    && a.loop_mode == loop_mode
-                    && (a.fps - fps).abs() < 1e-4
-            }
-            _ => true,
-        };
-        if unchanged {
-            return false;
-        }
-        self.record_undo_mergeable(UndoMergeKey::AnimProps(file_idx));
-        if let Kind::Animation(a) = &mut self.project.files[file_idx].root.kind {
-            a.duration = duration;
-            a.loop_mode = loop_mode;
-            a.fps = fps;
-        }
-        self.playhead = self.playhead.clamp(0.0, duration.max(0.0));
-        self.mark_mutated();
-        true
-    }
-
-    pub fn set_playhead(&mut self, time: f32) {
-        let max_t = self
-            .active_anim_file
-            .and_then(|f| self.project.files.get(f))
-            .and_then(|f| match &f.root.kind {
-                Kind::Animation(a) => Some(a.duration.max(0.0)),
-                _ => None,
-            })
-            .unwrap_or(0.0);
-        self.playhead = time.clamp(0.0, max_t);
-    }
-
-    pub fn toggle_timeline_playing(&mut self) -> bool {
-        if self.active_anim_file.is_none() {
-            self.playing = false;
-            return false;
-        }
-        self.playing = !self.playing;
-        self.playing
-    }
-
-    pub fn step_timeline_playback(&mut self, dt: f32) -> bool {
-        if !self.playing {
-            return false;
-        }
-        let Some(file_idx) = self.active_anim_file else {
-            self.playing = false;
-            return false;
-        };
-        let Kind::Animation(anim) = &self.project.files[file_idx].root.kind else {
-            self.playing = false;
-            return false;
-        };
-        let duration = anim.duration;
-        if duration <= 1e-5 {
-            self.playhead = 0.0;
-            self.playing = false;
-            return false;
-        }
-        match anim.loop_mode {
-            LoopMode::Once => {
-                self.playhead += dt;
-                if self.playhead >= duration {
-                    self.playhead = duration;
-                    self.playing = false;
-                }
-            }
-            LoopMode::Loop => {
-                self.playhead = (self.playhead + dt) % duration;
-            }
-            LoopMode::PingPong => {
-                if self.play_reverse {
-                    self.playhead -= dt;
-                    if self.playhead <= 0.0 {
-                        self.playhead = (-self.playhead).min(duration);
-                        self.play_reverse = false;
-                    }
-                } else {
-                    self.playhead += dt;
-                    if self.playhead >= duration {
-                        self.playhead = (duration - (self.playhead - duration)).max(0.0);
-                        self.play_reverse = true;
-                    }
-                }
-            }
-        }
-        true
-    }
-
-    pub fn set_auto_key(&mut self, on: bool) {
-        self.auto_key = on;
-    }
-
-    pub fn set_deform_mode(&mut self, on: bool) {
-        self.deform_mode = on;
-    }
-
+    /// The ID of a rig node, given one if it has none yet.
     fn ensure_rig_node_id(&mut self, path: &[usize], prefix: &str) -> String {
         if let Some(node) = walk_node(&self.project.rig, path)
             && !node.id.is_empty()
@@ -3309,202 +2975,7 @@ impl EditorSession {
         new_id
     }
 
-    fn write_animated_transform(&mut self, path: &NodePath, props: NodeProps) -> bool {
-        let Some(anim_file) = self.active_anim_file else {
-            return false;
-        };
-        let NodePath::Rig(indices) = path else {
-            return false;
-        };
-        if walk_node(&self.project.rig, indices).is_none_or(|n| n.kind.node().is_none()) {
-            return false;
-        }
-        let target_id = self.ensure_rig_node_id(indices, "node");
-        self.record_undo_mergeable(UndoMergeKey::AnimKey(anim_file, target_id.clone()));
-        let anim_root = &mut self.project.files[anim_file].root;
-        let t = self.playhead;
-        let mut last = None;
-        for (name, val) in [
-            ("x", props.x),
-            ("y", props.y),
-            ("rotation", props.rotation),
-            ("scale_x", props.scale_x),
-            ("scale_y", props.scale_y),
-            ("opacity", props.opacity),
-        ] {
-            last = Some(timeline::upsert_float_key(anim_root, &target_id, name, t, val));
-        }
-        self.selected_key = last;
-        self.mark_mutated();
-        true
-    }
-
-    /// Records `KeyFloat` keyframes for the selected node's current transform/opacity
-    /// into the active animation at the playhead.
-    pub fn key_selected_transform(&mut self) -> bool {
-        if self.active_anim_file.is_none() {
-            self.set_error("Select or create an animation first");
-            return false;
-        }
-        let Some(path) = self.selected.clone() else {
-            self.set_error("Select a Node, Sprite, or Bone first");
-            return false;
-        };
-        let Some(insp) = self.selected_inspector() else {
-            return false;
-        };
-        let Some(tr) = insp.transform else {
-            self.set_error("Selected component has no Transform to key");
-            return false;
-        };
-        let ok = self.write_animated_transform(
-            &path,
-            NodeProps {
-                x: tr.x,
-                y: tr.y,
-                rotation: tr.rotation_deg.to_radians(),
-                scale_x: tr.scale_x,
-                scale_y: tr.scale_y,
-                opacity: tr.opacity,
-            },
-        );
-        if ok {
-            self.set_status(format!("Keyed transform at {:.2}s", self.playhead));
-        }
-        ok
-    }
-
-    /// Records a `KeyDeform` snapshot for the active sprite at the playhead.
-    pub fn key_selected_deform(&mut self) -> bool {
-        let Some(anim_file) = self.active_anim_file else {
-            self.set_error("Select or create an animation first");
-            return false;
-        };
-        let Some(sprite_path) = self.active_sprite_rig_path() else {
-            self.set_error("Select a Sprite first");
-            return false;
-        };
-        let Some(vcount) = walk_node(&self.project.rig, &sprite_path)
-            .and_then(|s| s.get_accessor(Sprite::KEY_POSITIONS))
-            .map(|a| a.count as usize)
-        else {
-            return false;
-        };
-        self.record_undo();
-        let sprite_id = self.ensure_rig_node_id(&sprite_path, "sprite");
-        let bin_file = {
-            let sp = walk_node(&self.project.rig, &sprite_path).expect("sprite exists");
-            timeline::sprite_bin_file(sp)
-        };
-        let offsets = timeline::sample_deform_offsets(
-            &self.project.files[anim_file].root,
-            &sprite_id,
-            vcount,
-            self.playhead,
-        );
-        let (t_idx, k_idx) = timeline::upsert_deform_key(
-            &mut self.project.files[anim_file].root,
-            &sprite_id,
-            &bin_file,
-            self.playhead,
-            &offsets,
-        );
-        self.selected_key = Some((t_idx, k_idx));
-        self.mark_mutated();
-        self.set_status(format!("Keyed deform at {:.2}s", self.playhead));
-        true
-    }
-
-    /// Resets the active sprite's `KeyDeform` offsets at the playhead to zero.
-    pub fn reset_selected_deform(&mut self) -> bool {
-        let Some(anim_file) = self.active_anim_file else {
-            return false;
-        };
-        let Some(sprite_path) = self.active_sprite_rig_path() else {
-            return false;
-        };
-        let Some(vcount) = walk_node(&self.project.rig, &sprite_path)
-            .and_then(|s| s.get_accessor(Sprite::KEY_POSITIONS))
-            .map(|a| a.count as usize)
-        else {
-            return false;
-        };
-        self.record_undo();
-        let sprite_id = self.ensure_rig_node_id(&sprite_path, "sprite");
-        let bin_file = {
-            let sp = walk_node(&self.project.rig, &sprite_path).expect("sprite exists");
-            timeline::sprite_bin_file(sp)
-        };
-        let zeros = vec![Vec2::ZERO; vcount];
-        let (t_idx, k_idx) = timeline::upsert_deform_key(
-            &mut self.project.files[anim_file].root,
-            &sprite_id,
-            &bin_file,
-            self.playhead,
-            &zeros,
-        );
-        self.selected_key = Some((t_idx, k_idx));
-        self.mark_mutated();
-        self.set_status(format!("Reset deform offsets at {:.2}s", self.playhead));
-        true
-    }
-
-    pub fn select_timeline_key(&mut self, track_index: usize, key_index: usize) {
-        let Some(file_idx) = self.active_anim_file else {
-            return;
-        };
-        if let Some(info) =
-            timeline::selected_key_info(&self.project.files[file_idx].root, track_index, key_index)
-        {
-            self.playhead = info.time;
-            self.playing = false;
-            self.selected_key = Some((track_index, key_index));
-        }
-    }
-
-    pub fn set_selected_key_interpolation(&mut self, interp: Interpolation) -> bool {
-        let Some(file_idx) = self.active_anim_file else {
-            return false;
-        };
-        let Some((t_idx, k_idx)) = self.selected_key else {
-            return false;
-        };
-        self.record_undo();
-        if timeline::set_key_interpolation(
-            &mut self.project.files[file_idx].root,
-            t_idx,
-            k_idx,
-            interp,
-        ) {
-            self.mark_mutated();
-            self.set_status(format!("Set interpolation to {interp:?}"));
-            return true;
-        }
-        false
-    }
-
-    pub fn delete_selected_key(&mut self) -> bool {
-        let Some(file_idx) = self.active_anim_file else {
-            return false;
-        };
-        let Some((t_idx, k_idx)) = self.selected_key else {
-            return false;
-        };
-        self.record_undo();
-        if timeline::delete_key(&mut self.project.files[file_idx].root, t_idx, k_idx) {
-            self.selected_key = None;
-            self.mark_mutated();
-            self.set_status("Deleted keyframe");
-            return true;
-        }
-        false
-    }
-
     fn world_transform_of_rig_path(&self, indices: &[usize]) -> Affine2 {
-        let anim_node = self
-            .active_anim_file
-            .and_then(|f| self.project.files.get(f))
-            .map(|f| &f.root);
         let mut world = Affine2::IDENTITY;
         let mut cur = &self.project.rig;
         for &i in indices {
@@ -3513,12 +2984,7 @@ impl EditorSession {
             };
             cur = next;
             if let Some(setup) = cur.kind.node() {
-                let mut p = *setup;
-                if let Some(anim) = anim_node
-                    && !cur.id.is_empty()
-                {
-                    apply_anim_props(anim, &cur.id, self.playhead, &mut p);
-                }
+                let p = self.posed(&cur.id, *setup);
                 world *= Affine2::from_scale_angle_translation(
                     Vec2::new(p.scale_x, p.scale_y),
                     p.rotation,
@@ -3527,6 +2993,19 @@ impl EditorSession {
             }
         }
         world
+    }
+
+    /// `world_transform_of_rig_path` of the setup pose, whatever is animated.
+    fn setup_world_of_rig_path(&self, indices: &[usize]) -> Affine2 {
+        let nodes = (1..=indices.len()).filter_map(|n| walk_node(&self.project.rig, &indices[..n]));
+        nodes.filter_map(|n| n.kind.node()).fold(Affine2::IDENTITY, |world, p| {
+            world
+                * Affine2::from_scale_angle_translation(
+                    Vec2::new(p.scale_x, p.scale_y),
+                    p.rotation,
+                    Vec2::new(p.x, p.y),
+                )
+        })
     }
 
     fn collect_rig_bones(&self) -> Vec<(String, Vec2, Vec2)> {
@@ -3546,10 +3025,6 @@ impl EditorSession {
         };
 
         let active_sprite = self.active_sprite_rig_path();
-        let anim_node = self
-            .active_anim_file
-            .and_then(|f| self.project.files.get(f))
-            .map(|f| &f.root);
         let mut data = EditOverlayData {
             canvas,
             origin,
@@ -3560,7 +3035,17 @@ impl EditorSession {
             selected_origin: None,
             selected_bone_tip: None,
             selected_bounds: None,
+            outline: self.outline_view(),
+            selected_points: self.selected_points().into_iter().collect(),
+            selected_edges: Vec::new(),
+            selected_faces: Vec::new(),
         };
+        (data.selected_edges, data.selected_faces) = self.selected_elements();
+        let pen_handles = self.pen_handles();
+        if let Some(outline) = &mut data.outline {
+            outline.handles.extend(pen_handles);
+            data.selected_bounds = path_bounds(&outline.path);
+        }
         let mut path = Vec::new();
         collect_overlay(
             &self.project.rig,
@@ -3568,33 +3053,50 @@ impl EditorSession {
             &mut path,
             self.selected.as_ref(),
             active_sprite.as_deref(),
-            anim_node,
-            self.playhead,
+            self.active_curves().map(|curves| (curves, self.playhead())),
             &mut data,
         );
         data
     }
 }
 
-fn apply_anim_props(anim: &ProjectNode, target_id: &str, time: f32, p: &mut NodeProps) {
-    if let Some(v) = timeline::sample_float_track(anim, target_id, "x", time) {
-        p.x = v;
-    }
-    if let Some(v) = timeline::sample_float_track(anim, target_id, "y", time) {
-        p.y = v;
-    }
-    if let Some(v) = timeline::sample_float_track(anim, target_id, "rotation", time) {
-        p.rotation = v;
-    }
-    if let Some(v) = timeline::sample_float_track(anim, target_id, "scale_x", time) {
-        p.scale_x = v;
-    }
-    if let Some(v) = timeline::sample_float_track(anim, target_id, "scale_y", time) {
-        p.scale_y = v;
-    }
-    if let Some(v) = timeline::sample_float_track(anim, target_id, "opacity", time) {
-        p.opacity = v;
-    }
+/// Whether `at` is on a shape, in its own space; `pixel` is the size of a
+/// screen pixel there.
+fn shape_contains(shape: &Shape, path: &laminis_render::Path, at: Vec2, pixel: f32) -> bool {
+    use laminis_render::{FillRule, Stroke, Tessellation};
+    let cut = Tessellation {
+        tolerance: pixel,
+        max_edge: None,
+    };
+    let inside = |shape: &laminis_render::Geometry| {
+        let (triangles, _) = shape.mesh.indices.as_chunks::<3>();
+        triangles.iter().any(|t| {
+            let [a, b, c] = t.map(|i| shape.positions[i as usize]);
+            point_in_triangle(at, a, b, c)
+        })
+    };
+    let rule = match shape.fill_rule {
+        orie_format::FillRule::NonZero => FillRule::NonZero,
+        orie_format::FillRule::EvenOdd => FillRule::EvenOdd,
+    };
+    // A thin or invisible outline can be taken hold of as well.
+    let line = Stroke::round(shape.stroke_width.max(8.0 * pixel));
+    (shape.fill.0[3] > 0 && inside(&path.fill(rule, cut))) || inside(&path.stroke(line, cut))
+}
+
+/// The smallest rectangle around a path.
+fn path_bounds(path: &laminis_render::Path) -> Option<(Vec2, Vec2)> {
+    let contours = paths::contours(path);
+    let on_it = contours.iter().flat_map(|contour| {
+        let ends = contour.anchors.iter().map(|a| path.points()[a.at]);
+        let curves = contour.segments().map(|s| contour.curve(s, path.points()));
+        let between = curves.flat_map(|c| (1..32).map(move |n| paths::on_curve(c, n as f32 / 32.0)));
+        ends.chain(between).collect::<Vec<_>>()
+    });
+    on_it.fold(None, |bounds, p| {
+        let (min, max) = bounds.unwrap_or((p, p));
+        Some((min.min(p), max.max(p)))
+    })
 }
 
 fn build_grid_mesh(origin: Vec2, size: Vec2, cols: u32, rows: u32) -> (Vec<Vec2>, Vec<Vec2>, Vec<u16>) {
@@ -3646,13 +3148,6 @@ fn unique_texture_path(project: &Project, stem: &str) -> String {
         }
         n += 1;
     }
-}
-
-fn is_spatial_container(kind: &Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Character(_) | Kind::Node(_) | Kind::Sprite(_) | Kind::Bone(_)
-    )
 }
 
 fn decompose_affine2(m: Affine2) -> (Vec2, f32, Vec2) {
@@ -3716,16 +3211,16 @@ fn collect_bones_missing_id(node: &ProjectNode, path: &mut Vec<usize>, out: &mut
     }
 }
 
-fn find_first_other_sprite(node: &ProjectNode, exclude_id: &str, out: &mut Option<String>) {
+fn find_first_other_drawn(node: &ProjectNode, exclude_id: &str, out: &mut Option<String>) {
     if out.is_some() {
         return;
     }
-    if matches!(node.kind, Kind::Sprite(_)) && !node.id.is_empty() && node.id != exclude_id {
+    if node.kind.draw().is_some() && !node.id.is_empty() && node.id != exclude_id {
         *out = Some(node.id.clone());
         return;
     }
     for child in &node.children {
-        find_first_other_sprite(child, exclude_id, out);
+        find_first_other_drawn(child, exclude_id, out);
     }
 }
 
@@ -3765,9 +3260,9 @@ fn collect_pickables(
                     *best_bone = Some((dist, path.clone()));
                 }
             }
-            Kind::Sprite(sprite) => {
+            Kind::Sprite(Sprite { draw, .. }) | Kind::Shape(Shape { draw, .. }) => {
                 *order_counter += 1;
-                sprites.push((sprite.draw_order, *order_counter, path.clone(), world));
+                sprites.push((draw.draw_order, *order_counter, path.clone(), world));
             }
             _ => {}
         }
@@ -3796,17 +3291,14 @@ fn collect_overlay(
     path: &mut Vec<usize>,
     selected: Option<&NodePath>,
     active_sprite: Option<&[usize]>,
-    anim_node: Option<&ProjectNode>,
-    playhead: f32,
+    animated: Option<(&Curves, f32)>,
     out: &mut EditOverlayData,
 ) {
     let world = match node.kind.node() {
         Some(setup) => {
             let mut p = *setup;
-            if let Some(anim) = anim_node
-                && !node.id.is_empty()
-            {
-                apply_anim_props(anim, &node.id, playhead, &mut p);
+            if let Some((curves, time)) = animated {
+                curves.pose(&node.id, time, &mut p);
             }
             parent_world
                 * Affine2::from_scale_angle_translation(
@@ -3843,9 +3335,7 @@ fn collect_overlay(
                 node.get_accessor(Sprite::KEY_TRIANGLES),
             ) {
                 let raw = pos_acc.as_vec2();
-                let deform = anim_node
-                    .filter(|_| !node.id.is_empty())
-                    .map(|anim| timeline::sample_deform_offsets(anim, &node.id, raw.len(), playhead));
+                let deform = animated.map(|(curves, time)| curves.deform(&node.id, raw.len(), time));
                 let pts: Vec<Vec2> = raw
                     .into_iter()
                     .enumerate()
@@ -3902,8 +3392,7 @@ fn collect_overlay(
             path,
             selected,
             active_sprite,
-            anim_node,
-            playhead,
+            animated,
             out,
         );
         path.pop();
@@ -3915,6 +3404,7 @@ fn node_props_mut(kind: &mut Kind) -> Option<&mut NodeProps> {
         Kind::Node(n) => Some(&mut n.node),
         Kind::Bone(b) => Some(&mut b.node),
         Kind::Sprite(s) => Some(&mut s.node),
+        Kind::Shape(s) => Some(&mut s.node),
         _ => None,
     }
 }
@@ -3946,38 +3436,13 @@ fn display_label(node: &ProjectNode) -> String {
     }
 }
 
-fn push_outliner_rows(
-    node: &ProjectNode,
-    split_file: Option<usize>,
-    indices: &mut Vec<usize>,
-    depth: usize,
-    out: &mut Vec<OutlinerRow>,
-) {
-    let path = match split_file {
-        None => NodePath::Rig(indices.clone()),
-        Some(file) => NodePath::Split {
-            file,
-            indices: indices.clone(),
-        },
-    };
-    out.push(OutlinerRow {
-        path,
-        label: display_label(node),
-        kind: node.type_name().to_string(),
-        depth,
-        hidden: node.hidden,
-        locked: node.locked,
-    });
-    for (i, child) in node.children.iter().enumerate() {
-        indices.push(i);
-        push_outliner_rows(child, split_file, indices, depth + 1, out);
-        indices.pop();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn drag_point(session: &mut EditorSession, from: Vec2, by: Vec2) -> bool {
+        session.press_points(from, 1.0, false) && session.drag_points(from + by, false)
+    }
 
     fn sample_dir(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4141,24 +3606,24 @@ mod tests {
         assert!(session.set_selected_transform(300.0, 200.0, 45.0, 1.0, 1.0, 1.0));
         let snap = session.timeline_snapshot();
         assert_eq!(snap.animations.len(), 1);
-        assert!(snap.tracks.len() >= 6);
+        assert_eq!(session.keyframes().selected().unwrap().count, 6);
 
-        // Change interpolation on selected key to Bezier.
-        assert!(session.set_selected_key_interpolation(Interpolation::Bezier));
+        // Curve the segments that start at the selected keys.
+        assert!(session.set_key_interpolation(origiri_keyframes::Interpolation::Bezier));
 
         // Record a KeyDeform vertex offset at t=1.0 in Deform mode.
         session.set_deform_mode(true);
         let before_v0 = session.edit_overlay().selected_vertices[0].0;
-        assert!(session.move_active_sprite_vertex(0, before_v0 + Vec2::new(15.0, -10.0)));
+        assert!(drag_point(&mut session, before_v0, Vec2::new(15.0, -10.0)));
 
         // Evaluate in runtime at t=1.0 and verify deformation took effect.
         let file = session.compile_runtime().unwrap();
         let mut ch = file.instantiate();
         let (anim_idx, _) = session.active_runtime_animation().unwrap();
         ch.evaluate_animation(anim_idx, 0.0);
-        let at_zero = ch.draw_list().items[0].positions[0];
+        let at_zero = ch.positions(0)[0];
         ch.evaluate_animation(anim_idx, 1.0);
-        let at_one = ch.draw_list().items[0].positions[0];
+        let at_one = ch.positions(0)[0];
         assert!(at_zero.distance(at_one) > 10.0, "animation must move/deform sprite");
     }
 
@@ -4189,7 +3654,7 @@ mod tests {
         session.create_animation();
         session.set_deform_mode(true);
         let v0 = session.edit_overlay().selected_vertices[0].0;
-        assert!(session.move_active_sprite_vertex(0, v0 + Vec2::new(8.0, 0.0)));
+        assert!(drag_point(&mut session, v0, Vec2::new(8.0, 0.0)));
 
         // 4. Add Inputs, Event, and PointerFollow (auto-creates look_x / look_y).
         session.select_path(NodePath::root());

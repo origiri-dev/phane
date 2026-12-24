@@ -6,9 +6,11 @@
 //! Decompression is capped at each level's exact expected size, so a hostile
 //! file cannot make the reader allocate more than its declared dimensions.
 
+use laminis_color::BlendSpace;
+use laminis_render::Image;
+
 use crate::FormatError;
 use crate::codec::{Reader, Writer};
-use crate::model::TextureImage;
 
 const IDENTIFIER: [u8; 12] = [
     0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -22,16 +24,16 @@ const ZSTD_LEVEL: i32 = 19;
 const MAX_SIDE: u32 = 16384;
 
 /// Encodes a texture as KTX2.
-pub fn encode(image: &TextureImage) -> Result<Vec<u8>, FormatError> {
-    let level_count = image.levels.len() as u32;
+pub fn encode(image: &Image) -> Result<Vec<u8>, FormatError> {
+    let level_count = image.levels().len() as u32;
     let dfd = data_format_descriptor();
     let header_len = 12 + 36 + 32 + 24 * level_count as usize;
     let dfd_offset = header_len;
     let mut data_offset = dfd_offset + dfd.len();
 
     // Level data is stored smallest first; the level index lists level 0 first.
-    let mut compressed: Vec<Vec<u8>> = Vec::with_capacity(image.levels.len());
-    for level in &image.levels {
+    let mut compressed: Vec<Vec<u8>> = Vec::with_capacity(image.levels().len());
+    for level in image.levels() {
         compressed.push(
             zstd::bulk::compress(level, ZSTD_LEVEL)
                 .map_err(|e| FormatError::Image(format!("zstd: {e}")))?,
@@ -47,8 +49,8 @@ pub fn encode(image: &TextureImage) -> Result<Vec<u8>, FormatError> {
     w.raw(&IDENTIFIER);
     w.u32(VK_FORMAT_R8G8B8A8_SRGB);
     w.u32(1); // typeSize
-    w.u32(image.width);
-    w.u32(image.height);
+    w.u32(image.width());
+    w.u32(image.height());
     w.u32(0); // pixelDepth
     w.u32(0); // layerCount
     w.u32(1); // faceCount
@@ -63,7 +65,7 @@ pub fn encode(image: &TextureImage) -> Result<Vec<u8>, FormatError> {
     for (i, bytes) in compressed.iter().enumerate() {
         w.u64(offsets[i] as u64);
         w.u64(bytes.len() as u64);
-        w.u64(image.levels[i].len() as u64);
+        w.u64(image.levels()[i].len() as u64);
     }
     w.raw(&dfd);
     for bytes in compressed.iter().rev() {
@@ -72,8 +74,8 @@ pub fn encode(image: &TextureImage) -> Result<Vec<u8>, FormatError> {
     Ok(w.bytes)
 }
 
-/// Decodes a KTX2 texture of the orie profile.
-pub fn decode(bytes: &[u8]) -> Result<TextureImage, FormatError> {
+/// Decodes a KTX2 texture of the orie profile, prepared for `space`.
+pub fn decode(bytes: &[u8], space: BlendSpace) -> Result<Image, FormatError> {
     let mut r = Reader::new(bytes);
     if r.take(12)? != IDENTIFIER {
         return Err(FormatError::Malformed("not a KTX2 file"));
@@ -96,8 +98,7 @@ pub fn decode(bytes: &[u8]) -> Result<TextureImage, FormatError> {
     if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
         return Err(FormatError::Malformed("texture size out of range"));
     }
-    let max_levels = 32 - width.max(height).leading_zeros();
-    if level_count == 0 || level_count > max_levels {
+    if level_count != width.max(height).ilog2() + 1 {
         return Err(FormatError::Malformed("bad mip level count"));
     }
     if scheme != SUPERCOMPRESSION_NONE && scheme != SUPERCOMPRESSION_ZSTD {
@@ -128,11 +129,8 @@ pub fn decode(bytes: &[u8]) -> Result<TextureImage, FormatError> {
         }
         levels.push(pixels);
     }
-    Ok(TextureImage {
-        width,
-        height,
-        levels,
-    })
+    Image::from_levels(width, height, space, levels)
+        .ok_or(FormatError::Malformed("mip levels do not fit the texture"))
 }
 
 /// The Khronos basic data format descriptor of premultiplied sRGB RGBA8.
@@ -164,18 +162,18 @@ mod tests {
     #[test]
     fn round_trips_a_mip_chain() {
         let pixels: Vec<u8> = (0..5 * 3 * 4).map(|i| (i * 7 % 256) as u8).collect();
-        let image = TextureImage::from_straight_rgba8(5, 3, &pixels);
-        assert_eq!(image.levels.len(), 3);
-        let decoded = decode(&encode(&image).unwrap()).unwrap();
+        let image = Image::new(5, 3, &pixels, BlendSpace::Srgb);
+        assert_eq!(image.levels().len(), 3);
+        let decoded = decode(&encode(&image).unwrap(), BlendSpace::Srgb).unwrap();
         assert_eq!(decoded, image);
     }
 
     #[test]
     fn rejects_garbage() {
-        assert!(decode(b"not a texture at all").is_err());
-        let image = TextureImage::from_straight_rgba8(2, 2, &[255; 16]);
+        assert!(decode(b"not a texture at all", BlendSpace::Srgb).is_err());
+        let image = Image::new(2, 2, &[255; 16], BlendSpace::Srgb);
         let mut bytes = encode(&image).unwrap();
         bytes.truncate(bytes.len() - 3);
-        assert!(decode(&bytes).is_err());
+        assert!(decode(&bytes, BlendSpace::Srgb).is_err());
     }
 }

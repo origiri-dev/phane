@@ -11,7 +11,7 @@
 //! ```
 //!
 //! Every JSON file is one component tree: an object with `type`, an optional
-//! `id` (required when something refers to it), an optional `name`, its
+//! `id` (required on tracks and keys, and when something refers to it), an optional `name`, its
 //! properties by schema name, and `children`. Property decoding comes from the
 //! schema (`types.rs`): references are IDs, accessors are written inline
 //! (`{file, byte_offset, count, component, dimensions}`), animated properties
@@ -25,9 +25,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::Value as Json;
+
+use laminis_render::Image;
 
 use crate::FormatError;
 use crate::model::*;
@@ -35,6 +38,9 @@ use crate::schema::{FieldValue, JsonContext, Value};
 use crate::types::{Accessor, ComponentType, Kind};
 
 const BUFFER_ALIGN: usize = 16;
+
+/// The directory form's version (`format` in `orie.json`).
+pub const FORMAT: u32 = 2;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,7 +60,7 @@ struct Manifest {
 pub fn load(root: &Path) -> Result<Document, FormatError> {
     let manifest: Manifest = serde_json::from_value(read_json(&root.join("orie.json"))?)
         .map_err(|e| FormatError::Directory(format!("orie.json: {e}")))?;
-    if manifest.format != 1 {
+    if manifest.format != FORMAT {
         return Err(FormatError::Directory(format!(
             "unsupported directory format {}",
             manifest.format
@@ -149,6 +155,9 @@ impl Loader {
             Some(id) => Some(String::from_json(id).map_err(|e| error(e.to_string()))?),
             None => None,
         };
+        if id.is_none() && kind.needs_id() {
+            return Err(error(format!("a {type_name} needs an `id`")));
+        }
         let name = match fields.get("name") {
             Some(name) => String::from_json(name).map_err(|e| error(e.to_string()))?,
             None => String::new(),
@@ -187,7 +196,7 @@ impl Loader {
             let image = self
                 .texture(&texture.source)
                 .map_err(|e| error(e.to_string()))?;
-            self.document.textures.push(image);
+            self.document.textures.push(Arc::new(image));
         }
 
         let index = self.document.objects.len() as ObjectIndex;
@@ -215,15 +224,16 @@ impl Loader {
         Ok(())
     }
 
-    fn texture(&self, source: &str) -> Result<TextureImage, FormatError> {
+    fn texture(&self, source: &str) -> Result<Image, FormatError> {
         let path = self.root.join(source);
         let image = image::open(&path)
             .map_err(|e| FormatError::Image(format!("{}: {e}", path.display())))?
             .to_rgba8();
-        Ok(TextureImage::from_straight_rgba8(
+        Ok(Image::new(
             image.width(),
             image.height(),
             image.as_raw(),
+            self.document.blend_space(),
         ))
     }
 
@@ -244,7 +254,7 @@ impl Loader {
                 unreachable!("a property's target is a reference");
             };
             let target = &self.document.objects[target as usize].kind;
-            let property = if name == "vertex_offsets" && matches!(target, Kind::Sprite(_)) {
+            let property = if name == "vertex_offsets" && target.moved_points().is_some() {
                 Some(crate::keys::prop::VERTEX_OFFSETS)
             } else {
                 target

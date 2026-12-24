@@ -9,6 +9,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde_json::{Value, json};
 
+use crate::keys::{EASE, float_track};
 use crate::write_json;
 
 /// Canvas size and the body's size, in character pixels.
@@ -110,7 +111,7 @@ pub fn make_face(out: &Path) -> Result<()> {
     write_json(
         &out.join("orie.json"),
         &json!({
-            "format": 1,
+            "format": orie_format::dir::FORMAT,
             "name": "Face",
             "author": "orie make-face",
             "license": "CC0-1.0",
@@ -190,14 +191,6 @@ pub fn make_face(out: &Path) -> Result<()> {
         }),
     )?;
 
-    let ease = |key: Value| {
-        merge(
-            key,
-            json!({ "interpolation": "bezier", "bezier_x1": 0.42, "bezier_y1": 0.0, "bezier_x2": 0.58, "bezier_y2": 1.0 }),
-        )
-    };
-    let key = |time: f32, value: f32| json!({ "type": "KeyFloat", "time": time, "value": value });
-    let track = |target: &str, property: &str, keys: Vec<Value>| json!({ "type": "Track", "target": target, "property": property, "children": keys });
     let animation = |id: &str, duration: f32, looping: &str, children: Vec<Value>| json!({ "type": "Animation", "id": id, "name": id, "duration": duration, "loop": looping, "children": children });
     let pose = |id: &str, tracks: Vec<(&str, &str, f32)>| {
         animation(
@@ -206,7 +199,7 @@ pub fn make_face(out: &Path) -> Result<()> {
             "once",
             tracks
                 .into_iter()
-                .map(|(t, p, v)| track(t, p, vec![key(0.0, v)]))
+                .map(|(t, p, v)| float_track(&format!("{id}-{t}-{p}"), t, p, &[(0.0, v, None)]))
                 .collect(),
         )
     };
@@ -219,18 +212,20 @@ pub fn make_face(out: &Path) -> Result<()> {
             "breath",
             3.0,
             "loop",
-            vec![track(
+            vec![float_track(
+                "breath-torso-scale_y",
                 "torso",
                 "scale_y",
-                vec![ease(key(0.0, 1.0)), ease(key(1.5, 1.03)), key(3.0, 1.0)],
+                &[(0.0, 1.0, Some(EASE)), (1.5, 1.03, Some(EASE)), (3.0, 1.0, None)],
             )],
         ),
     )?;
     let squint = |eye: &str| {
-        track(
+        float_track(
+            &format!("blink-{eye}-scale_y"),
             eye,
             "scale_y",
-            vec![ease(key(0.0, 1.0)), ease(key(0.08, 0.1)), key(0.2, 1.0)],
+            &[(0.0, 1.0, Some(EASE)), (0.08, 0.1, Some(EASE)), (0.2, 1.0, None)],
         )
     };
     save(
@@ -250,31 +245,28 @@ pub fn make_face(out: &Path) -> Result<()> {
             0.0,
             "once",
             vec![
-                json!({ "type": "Track", "target": "mouth", "property": "vertex_offsets",
-                         "children": [ { "type": "KeyDeform", "time": 0.0, "offsets": smile } ] }),
+                json!({ "type": "Track", "id": "smile-mouth-vertex_offsets", "target": "mouth", "property": "vertex_offsets",
+                         "children": [ { "type": "KeyDeform", "id": "smile-mouth-vertex_offsets-0", "time": 0.0, "offsets": smile } ] }),
             ],
         ),
     )?;
     save("neutral", animation("neutral", 0.0, "once", vec![]))?;
     save("rest", animation("rest", 0.0, "once", vec![]))?;
-    let rise = json!({ "interpolation": "bezier", "bezier_x1": 0.2, "bezier_y1": 0.8, "bezier_x2": 0.4, "bezier_y2": 1.0 });
-    let fall = json!({ "interpolation": "bezier", "bezier_x1": 0.6, "bezier_y1": 0.0, "bezier_x2": 0.8, "bezier_y2": 0.2 });
+    let rise = [0.2, 0.8, 0.4, 1.0];
+    let fall = [0.6, 0.0, 0.8, 0.2];
     let mut jump = animation(
         "jump",
         0.6,
         "once",
-        vec![track(
+        vec![float_track(
+            "jump-torso-y",
             "torso",
             "y",
-            vec![
-                merge(key(0.0, 0.0), rise),
-                merge(key(0.3, -40.0), fall),
-                key(0.6, 0.0),
-            ],
+            &[(0.0, 0.0, Some(rise)), (0.3, -40.0, Some(fall)), (0.6, 0.0, None)],
         )],
     );
     jump["children"].as_array_mut().expect("children").push(json!({
-        "type": "EventTrack", "children": [ { "type": "KeyEvent", "time": 0.6, "event": "landed" } ] }));
+        "type": "EventTrack", "id": "jump-events", "children": [ { "type": "KeyEvent", "id": "jump-events-0", "time": 0.6, "event": "landed" } ] }));
     save("jump", jump)?;
     // Closing the whites (above) closes the eyes: the pupils are clipped to them.
     let gaze_pose =

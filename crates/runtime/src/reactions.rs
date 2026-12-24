@@ -14,7 +14,7 @@ use orie_format::{FollowWhen, HitShape, PointerEvent};
 pub(crate) enum Shape {
     /// Points in the node's space.
     Polygon(Vec<Vec2>),
-    /// A sprite slot; its current positions are the area.
+    /// A sprite slot; where it is drawn now is the area.
     Mesh(usize),
 }
 
@@ -60,13 +60,12 @@ impl Shape {
 
 impl HitAreaDef {
     /// Whether `at` (character pixels) is inside, given the node's current
-    /// world transform and the sprites' current positions and triangles.
+    /// world transform and the sprites' current meshes (vertices, triangles).
     pub fn contains<'a>(
         &self,
         at: Vec2,
         world: &[Affine2],
-        positions: &[Vec<Vec2>],
-        triangles: impl Fn(usize) -> &'a [u32],
+        meshes: impl Fn(usize) -> Vec<(&'a [Vec2], &'a [u32])>,
     ) -> bool {
         match &self.shape {
             Shape::Polygon(points) => {
@@ -74,9 +73,10 @@ impl HitAreaDef {
                 inside_polygon(points, local)
             }
             Shape::Mesh(sprite) => {
-                let p = &positions[*sprite];
-                triangles(*sprite).as_chunks::<3>().0.iter().any(|t| {
-                    inside_triangle(p[t[0] as usize], p[t[1] as usize], p[t[2] as usize], at)
+                meshes(*sprite).into_iter().any(|(p, triangles)| {
+                    triangles.as_chunks::<3>().0.iter().any(|t| {
+                        inside_triangle(p[t[0] as usize], p[t[1] as usize], p[t[2] as usize], at)
+                    })
                 })
             }
         }

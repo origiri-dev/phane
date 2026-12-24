@@ -1,5 +1,5 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { ActionButton, SectionLabel, Slider, ToggleButton } from "@origiri/widgets.slint";
+import { ActionButton, LabeledCheckBox, SectionLabel, Slider } from "@origiri/widgets.slint";
 
 export { Tokens }
 
@@ -116,7 +116,7 @@ export component ViewerWindow inherits Window {
                 }
 
                 for row in root.inputs: VerticalLayout {
-                    if row.kind == "bool": ToggleButton {
+                    if row.kind == "bool": LabeledCheckBox {
                         text: row.name;
                         checked: row.value > 0.5;
                         toggled(on) => {

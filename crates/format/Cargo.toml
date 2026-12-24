@@ -6,6 +6,8 @@ edition.workspace = true
 [dependencies]
 glam = { workspace = true }
 image = { workspace = true }
+laminis-color = { workspace = true }
+laminis-render = { workspace = true }
 orie-schema-derive = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

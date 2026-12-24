@@ -46,7 +46,7 @@ All Markdown files (`README.md`, `AGENTS.md`, `CLAUDE.md`) are generated build a
 ==[ Project overview ]
 
 Read `docs/2026-08-29-review.md` first (tech stack decisions: wgpu direct, QML+QPainter editor via `cxx-qt`, scene management design, Qt licensing).
-Workspace crates: `crates/core` (`orie-core`: scene graph + physics), `crates/shell-state` (`orie-shell-state`: pure Rust shell state and layout logic), `crates/viewport` (`orie-viewport`: Vulkan mesh renderer, ash), `apps/editor-shell` (`orie-editor-shell`: Slint desktop UI shell), `apps/editor` (`orie-editor`: desktop application binary).
+Workspace crates: `crates/format` (`orie-format`: character schema and files), `crates/runtime` (`orie-runtime`: animation, state machines, physics), `crates/shell-state` (`orie-shell-state`: pure Rust shell state and layout logic), `apps/editor-shell` (`orie-editor-shell`: Slint desktop UI shell), `apps/editor` (`orie-editor`: desktop application binary).
 
 Read `CONTRIBUTING.md` for the contribution workflow, commit conventions, and verification steps.
 
@@ -70,7 +70,7 @@ If a warning appears indicating the usage limit is close to being reached, stop 
 
 The repository uses Jujutsu (`jj`) in colocated mode with Git.
 -| Favor a branchless workflow. Do not create named Git branches for regular agent tasks.
--| All commit messages must follow the convention in `CONTRIBUTING.md`: `type(scope): description` (e.g. `feat(viewport): add instanced rendering`, `fix(core): handle degenerate transform`).
+-| All commit messages must follow the convention in `CONTRIBUTING.md`: `type(scope): description` (e.g. `feat(runtime): add constraints`, `fix(format): reject empty paths`).
 -| Use `jj describe -m "..."` to set commit messages, and `jj new` to advance to subsequent revisions.
 -| Always pass `--no-pager` to `jj` subcommands (e.g. `jj status --no-pager`, `jj log --no-pager`) — without it, output can hang waiting on a pager in non-interactive/agent sessions.
 -| If `jj status`/`jj diff` shows changes you did not make, treat them as another person's in-progress work, not as drift to clean up. Always confirm with the user before reverting, restoring, or overwriting them.

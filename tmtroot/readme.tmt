@@ -15,15 +15,17 @@ Interactive 2D physics and animation editor built with Rust, Slint, and Origiri 
 
 ==[ Overview ]
 
-Orie (formerly known as Nidi) provides a node-based and scene-graph driven visual simulation environment. It combines hardware-accelerated Vulkan rendering with a modern Slint UI shell.
+Orie (formerly known as Nidi) provides a node-based and scene-graph driven visual simulation environment. It combines GPU rendering by Laminis with a modern Slint UI shell.
 
 ==[ Workspace Layout ]
 
 -| @dir(apps/editor) (`orie-editor`) -- Desktop application binary entrypoint.
 -| @dir(apps/editor-shell) (`orie-editor-shell`) -- Slint desktop UI shell built with Origiri Frameworks.
--| @dir(crates/core) (`orie-core`) -- Core scene graph, simulation state, physics, and asset pipeline.
+-| @dir(apps/viewer) (`orie-viewer`) -- Plays a character in a window.
+-| @dir(apps/cli) (`orie-cli`) -- Exports character directories to `.orie`.
+-| @dir(crates/format) (`orie-format`) -- The character format: schema, directory form and `.orie` files.
+-| @dir(crates/runtime) (`orie-runtime`) -- Plays characters: animation, state machines, physics.
 -| @dir(crates/shell-state) (`orie-shell-state`) -- Pure Rust editor shell state and layout management.
--| @dir(crates/viewport) (`orie-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
 
 ==[ Building and Running ]
 
