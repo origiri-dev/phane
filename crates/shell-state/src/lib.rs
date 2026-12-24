@@ -1,8 +1,18 @@
-//! Pure Rust shell state and layout management for Orie editor.
+//! Pure Rust shell state of the Orie editor: the pane layout and its views,
+//! the commands and their keymap, and where settings are kept.
+
+pub mod keymap;
+pub mod paths;
+
+pub use keymap::{Keymap, OrieAction, orie_action_registry};
+pub use paths::AppPaths;
+
+use std::path::Path;
 
 use origiri_panes::edit::DividerDragBaseline;
 use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
 use origiri_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
+use origiri_panes::registry::{ViewDef, ViewRegistry};
 use serde_json::json;
 
 /// Information describing a laid-out pane cell, free of Slint types.
@@ -21,6 +31,8 @@ pub struct CellInfo {
     pub view_type: String,
     pub title: String,
     pub active: bool,
+    /// Whether the pane's view is pinned: it cannot be switched to another.
+    pub locked: bool,
 }
 
 pub fn kind_str(kind: CellKind) -> &'static str {
@@ -103,7 +115,7 @@ pub fn create_orie_tree() -> PaneNode {
     }
 }
 
-pub fn to_cell_info(r: &PaneRect) -> CellInfo {
+pub fn to_cell_info(r: &PaneRect, registry: &ViewRegistry) -> CellInfo {
     let x0 = snap_px(r.rect.x);
     let y0 = snap_px(r.rect.y);
     let x1 = snap_px(r.rect.x + r.rect.w);
@@ -122,12 +134,26 @@ pub fn to_cell_info(r: &PaneRect) -> CellInfo {
         view_type: r.view_type.clone(),
         title: r.title.clone(),
         active: r.active,
+        locked: registry.is_locked(&r.view_type),
     }
+}
+
+/// The views a pane can show. The viewport is pinned; the panels can be
+/// switched and added as tabs.
+pub fn orie_view_registry() -> ViewRegistry {
+    ViewRegistry::new(vec![
+        ViewDef::fixed("viewport", "Viewport"),
+        ViewDef::new("outliner", "Outliner"),
+        ViewDef::new("properties", "Properties"),
+        ViewDef::new("timeline", "Timeline"),
+    ])
+    .expect("Orie's view registry is valid")
 }
 
 /// State machine for pane layout in Orie editor.
 pub struct PaneState {
     pub tree: PaneTree,
+    pub registry: ViewRegistry,
     pub viewport: Rect,
     pub metrics: LayoutMetrics,
     pub maximized_leaf_id: Option<i32>,
@@ -144,6 +170,7 @@ impl PaneState {
     pub fn new() -> Self {
         Self {
             tree: PaneTree::new(Some(create_orie_tree())),
+            registry: orie_view_registry(),
             viewport: Rect::new(0.0, 0.0, 1280.0, 748.0),
             metrics: LayoutMetrics::default(),
             maximized_leaf_id: None,
@@ -158,7 +185,7 @@ impl PaneState {
             }
             None => Vec::new(),
         };
-        rects.iter().map(to_cell_info).collect()
+        rects.iter().map(|r| to_cell_info(r, &self.registry)).collect()
     }
 
     pub fn resize_viewport(&mut self, width: f32, height: f32) {
@@ -203,43 +230,66 @@ impl PaneState {
     pub fn end_resize_divider(&mut self) {
         self.divider_drag = None;
     }
-}
 
-/// Actions mapped from keyboard press in viewport.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewportKeyAction {
-    Grab,
-    DeleteVertex,
-    DeleteNode,
-    Escape,
-    Return,
-}
-
-impl ViewportKeyAction {
-    pub fn to_action_code(self) -> Option<u8> {
-        match self {
-            Self::Grab => Some(0),
-            Self::DeleteVertex => Some(1),
-            Self::DeleteNode => None, // Handled specifically by node removal
-            Self::Escape => Some(2),
-            Self::Return => Some(3),
+    /// The layout saved at `path`, or the default one when there is none or
+    /// it is not a valid layout of Orie's views (every pinned view present).
+    pub fn load_from_file(path: &Path) -> Self {
+        let mut state = Self::new();
+        let saved = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<PaneNode>(&raw).ok())
+            .filter(|root| state.registry.validate_tree(root).is_ok() && has_pinned_views(&state.registry, root));
+        if let Some(root) = saved {
+            state.tree = PaneTree::new(Some(root));
         }
+        state
+    }
+
+    pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
+        let Some(root) = self.tree.root.as_ref() else {
+            return Ok(());
+        };
+        let json = serde_json::to_string_pretty(root).map_err(std::io::Error::other)?;
+        std::fs::write(path, json)
+    }
+
+    /// Restores the default layout.
+    pub fn reset_layout(&mut self) {
+        self.tree = PaneTree::new(Some(create_orie_tree()));
+        self.maximized_leaf_id = None;
+        self.divider_drag = None;
+    }
+
+    /// Shows view `view_id` in pane `pane_id` instead of its current one.
+    pub fn switch_pane_view(&mut self, pane_id: i32, view_id: &str) -> bool {
+        self.registry.switch_pane_view(&mut self.tree, pane_id, view_id)
+    }
+
+    /// Adds view `view_id` as a new tab of group `group_id`.
+    pub fn add_tab_view(&mut self, group_id: i32, view_id: &str) -> bool {
+        let Some(def) = self.registry.get(view_id).filter(|v| v.switchable) else {
+            return false;
+        };
+        self.tree.add_tab(group_id, &def.id, &def.title).is_some()
     }
 }
 
-pub fn map_key_press(key: &str, in_edit_mode: bool) -> Option<ViewportKeyAction> {
-    match key {
-        "g" | "G" => Some(ViewportKeyAction::Grab),
-        "x" | "X" | "\u{7f}" | "\u{8}" => {
-            if in_edit_mode {
-                Some(ViewportKeyAction::DeleteVertex)
-            } else {
-                Some(ViewportKeyAction::DeleteNode)
-            }
+/// Whether every pinned view of `registry` appears somewhere in `node`.
+fn has_pinned_views(registry: &ViewRegistry, node: &PaneNode) -> bool {
+    registry
+        .views()
+        .iter()
+        .filter(|v| !v.switchable)
+        .all(|v| contains_view(node, &v.id))
+}
+
+fn contains_view(node: &PaneNode, view: &str) -> bool {
+    match node {
+        PaneNode::Pane { view_type, .. } => view_type == view,
+        PaneNode::Split { children, .. } => children.iter().any(|c| contains_view(&c.node, view)),
+        PaneNode::Tabs { children, .. } | PaneNode::Drawer { children, .. } => {
+            children.iter().any(|c| contains_view(&c.node, view))
         }
-        "\u{1b}" => Some(ViewportKeyAction::Escape),
-        "\n" | "\r" => Some(ViewportKeyAction::Return),
-        _ => None,
     }
 }
 
@@ -259,11 +309,17 @@ mod tests {
     }
 
     #[test]
-    fn test_key_mapping() {
-        assert_eq!(map_key_press("g", false), Some(ViewportKeyAction::Grab));
-        assert_eq!(map_key_press("x", false), Some(ViewportKeyAction::DeleteNode));
-        assert_eq!(map_key_press("x", true), Some(ViewportKeyAction::DeleteVertex));
-        assert_eq!(map_key_press("\u{1b}", false), Some(ViewportKeyAction::Escape));
-        assert_eq!(map_key_press("z", false), None);
+    fn an_added_tab_shows_the_picked_view() {
+        let mut state = PaneState::new();
+        state.tree = PaneTree::new(Some(PaneNode::Tabs {
+            id: 1,
+            children: Vec::new(),
+            current_index: 0,
+        }));
+        assert!(state.add_tab_view(1, "outliner"));
+        assert!(!state.add_tab_view(1, "viewport"), "the viewport is pinned");
+        let cells = state.compute_cells();
+        let content = cells.iter().find(|c| c.kind == "content").unwrap();
+        assert_eq!((content.view_type.as_str(), content.title.as_str()), ("outliner", "Outliner"));
     }
 }

@@ -21,6 +21,8 @@ glam = { workspace = true }
 image = { workspace = true }
 mimalloc = { workspace = true }
 origiri-appearance = { workspace = true }
+origiri-keyboard = { workspace = true }
+origiri-shortcuts = { workspace = true }
 origiri-viewport = { workspace = true }
 rfd = { workspace = true }
 slint = { workspace = true }

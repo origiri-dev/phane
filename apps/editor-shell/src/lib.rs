@@ -5,7 +5,8 @@ pub mod theme;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use orie_shell_state::{CellInfo, PaneState};
+use orie_shell_state::{CellInfo, Keymap, OrieAction, PaneState};
+use origiri_panes::registry::ViewRegistry;
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
@@ -30,8 +31,7 @@ pub fn to_pane_cell(info: &CellInfo) -> PaneCell {
         view_type: SharedString::from(info.view_type.as_str()),
         title: SharedString::from(info.title.as_str()),
         active: info.active,
-        // Every pane shows a fixed view and none can be switched.
-        locked: false,
+        locked: info.locked,
         menus: ModelRc::new(VecModel::from(menus_for(info.view_type.as_str()))),
     }
 }
@@ -63,4 +63,51 @@ pub fn relayout_panes(state: &Rc<RefCell<PaneState>>, app: &MainWindow) {
     while vec_model.row_count() > new_len {
         vec_model.remove(vec_model.row_count() - 1);
     }
+}
+
+/// The views a pane's picker offers (switch to, or add as a tab).
+pub fn picker_menu_entries(registry: &ViewRegistry) -> Vec<MenuEntry> {
+    registry
+        .switchable_views()
+        .map(|view| MenuEntry {
+            id: view.id.as_str().into(),
+            label: view.title.as_str().into(),
+            enabled: true,
+            ..MenuEntry::default()
+        })
+        .collect()
+}
+
+/// The menu bar: every action under its category, with the first binding
+/// it currently has as its shortcut badge. An entry's id is the action id.
+pub fn main_menus(keymap: &Keymap) -> Vec<MenuBarMenu> {
+    let mut menus: Vec<(&'static str, Vec<MenuEntry>)> = Vec::new();
+    for action in OrieAction::ALL {
+        let entry = MenuEntry {
+            id: action.id().into(),
+            label: action.label().into(),
+            enabled: true,
+            shortcut: ModelRc::new(VecModel::from(
+                keymap
+                    .binding_tokens(action)
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect::<Vec<_>>(),
+            )),
+            ..MenuEntry::default()
+        };
+        match menus.iter_mut().find(|(category, _)| *category == action.category()) {
+            Some((_, items)) => items.push(entry),
+            None => menus.push((action.category(), vec![entry])),
+        }
+    }
+    menus
+        .into_iter()
+        .map(|(category, items)| MenuBarMenu {
+            id: category.to_lowercase().into(),
+            label: category.into(),
+            items: ModelRc::new(VecModel::from(items)),
+            ..MenuBarMenu::default()
+        })
+        .collect()
 }

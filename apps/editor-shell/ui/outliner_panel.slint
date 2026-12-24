@@ -32,52 +32,84 @@ export component OutlinerPanel inherits Rectangle {
 
     VerticalLayout {
         ToolBar {
-            ActionButton {
-                text: "+ Image";
-                clicked => { root.import-image(); }
+            VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "+ Image";
+                    clicked => { root.import-image(); }
+                }
             }
 
-            ActionButton {
-                text: "+ Node";
-                clicked => { root.add-node(); }
+            VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "+ Node";
+                    clicked => { root.add-node(); }
+                }
             }
 
-            ActionButton {
-                text: "+ Bone";
-                clicked => { root.add-bone(); }
+            VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "+ Bone";
+                    clicked => { root.add-bone(); }
+                }
             }
 
-            if root.can-delete: ActionButton {
-                text: "Del";
-                clicked => { root.delete-node(); }
+            if root.can-delete: VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "Del";
+                    clicked => { root.delete-node(); }
+                }
             }
         }
 
         if root.can-move-up || root.can-move-down || root.can-outdent || root.can-indent: ToolBar {
-            ActionButton {
-                text: "Up";
-                enabled: root.can-move-up;
-                clicked => { root.move-up(); }
+            VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "Up";
+                    enabled: root.can-move-up;
+                    clicked => { root.move-up(); }
+                }
             }
 
-            ActionButton {
-                text: "Down";
-                enabled: root.can-move-down;
-                clicked => { root.move-down(); }
+            VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "Down";
+                    enabled: root.can-move-down;
+                    clicked => { root.move-down(); }
+                }
             }
 
             ToolBarSeparator {}
 
-            ActionButton {
-                text: "Unnest";
-                enabled: root.can-outdent;
-                clicked => { root.outdent(); }
+            VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "Unnest";
+                    enabled: root.can-outdent;
+                    clicked => { root.outdent(); }
+                }
             }
 
-            ActionButton {
-                text: "Nest";
-                enabled: root.can-indent;
-                clicked => { root.indent(); }
+            VerticalLayout {
+                alignment: center;
+
+                ActionButton {
+                    text: "Nest";
+                    enabled: root.can-indent;
+                    clicked => { root.indent(); }
+                }
             }
         }
 
@@ -129,7 +161,7 @@ export component OutlinerPanel inherits Rectangle {
                         }
 
                         HorizontalLayout {
-                            padding-left: Tokens.spacing-medium + item.depth * 14px;
+                            padding-left: Tokens.spacing-medium + item.depth * Tokens.spacing-large;
                             padding-right: Tokens.spacing-medium;
                             spacing: Tokens.spacing-small;
 

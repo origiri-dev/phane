@@ -1,0 +1,120 @@
+TimelinePanel#1 TimelinePanel (0, 0) 640x240
+VerticalLayout#1 VerticalLayout (0, 0) 640x240 layout=VerticalLayout
+ToolBar#1 ToolBar (0, 0) 640x40
+#1  (0, 0) 640x40
+HorizontalLayout#1 HorizontalLayout (0, 0) 640x40 layout=HorizontalLayout
+ToggleButton#1 ToggleButton (8, 4) 74x32 role=Button label="Setup"
+ToggleButton::frame PressableFace (8, 4) 74x32
+PressableFace::press Pressable (8, 4) 74x32
+Pressable::touch TouchArea (8, 4) 74x32
+ToggleButton::layout HorizontalLayout (8, 4) 74x32 layout=HorizontalLayout
+Text#1 Text (24, 4) 42x32 role=Text label="Setup"
+#2  (8, 4) 0x0
+ToggleButton#2 ToggleButton (86, 4) 58x32 role=Button label="idle"
+ToggleButton::frame PressableFace (86, 4) 58x32
+PressableFace::press Pressable (86, 4) 58x32
+Pressable::touch TouchArea (86, 4) 58x32
+ToggleButton::layout HorizontalLayout (86, 4) 58x32 layout=HorizontalLayout
+Text#2 Text (102, 4) 26x32 role=Text label="idle"
+#3  (86, 4) 0x0
+ToggleButton#3 ToggleButton (148, 4) 65x32 role=Button label="walk"
+ToggleButton::frame PressableFace (148, 4) 65x32
+PressableFace::press Pressable (148, 4) 65x32
+Pressable::touch TouchArea (148, 4) 65x32
+ToggleButton::layout HorizontalLayout (148, 4) 65x32 layout=HorizontalLayout
+Text#3 Text (164, 4) 33x32 role=Text label="walk"
+#4  (148, 4) 0x0
+ActionButton#1 ActionButton (217, 4) 65x32 role=Button label="+ Anim"
+ActionButton::frame PressableFace (217, 4) 65x32
+PressableFace::press Pressable (217, 4) 65x32
+Pressable::touch TouchArea (217, 4) 65x32
+ActionButton::label Text (225, 4) 49x32 role=Text label="+ Anim"
+#5  (217, 4) 0x0
+Separator#1 Separator (0, 39) 640x1
+ToolBar#2 ToolBar (0, 40) 640x40
+#6  (0, 40) 640x40
+HorizontalLayout#2 HorizontalLayout (0, 40) 640x40 layout=HorizontalLayout
+ActionButton#2 ActionButton (8, 44) 50.833332x32 role=Button label="Play"
+ActionButton::frame PressableFace (8, 44) 50.833332x32
+PressableFace::press Pressable (8, 44) 50.833332x32
+Pressable::touch TouchArea (8, 44) 50.833332x32
+ActionButton::label Text (16, 44) 34.833332x32 role=Text label="Play"
+#7  (8, 44) 0x0
+Text#4 Text (62.833332, 44) 82x32 role=Text label="0.5s / 2s"
+NumberInput#1 NumberInput (148.83333, 44) 96x32 role=Spinbox
+Rectangle#1 Rectangle (149.83333, 45) 94x30
+#8  (149.83333, 45) 94x30
+HorizontalLayout#3 HorizontalLayout (149.83333, 45) 94x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (149.83333, 45) 24x30
+NumberInput::step-down-text Icon (155.83333, 54) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (149.83333, 45) 24x30
+NumberInput::center-area Rectangle (173.83333, 45) 46x30
+NumberInput::display-text Text (173.83333, 45) 46x30
+NumberInput::scrub Scrubbable (173.83333, 45) 46x30
+Scrubbable::touch TouchArea (173.83333, 45) 46x30
+NumberInput::step-up-rect Wash (219.83333, 45) 24x30
+NumberInput::step-up-text Icon (225.83333, 54) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (219.83333, 45) 24x30
+#9  (148.83333, 44) 0x0
+ActionButton#3 ActionButton (248.83333, 44) 50.833332x32 role=Button label="Loop"
+ActionButton::frame PressableFace (248.83333, 44) 50.833332x32
+PressableFace::press Pressable (248.83333, 44) 50.833332x32
+Pressable::touch TouchArea (248.83333, 44) 50.833332x32
+ActionButton::label Text (256.8333, 44) 34.833332x32 role=Text label="Loop"
+#10  (248.83333, 44) 0x0
+ToolBarSeparator#1 ToolBarSeparator (303.66666, 44) 1x32
+VerticalSeparator#1 VerticalSeparator (303.66666, 51) 1x18
+ToggleButton#4 ToggleButton (308.66666, 44) 82.833336x32 role=Button label="Auto-Key"
+ToggleButton::frame PressableFace (308.66666, 44) 82.833336x32
+PressableFace::press Pressable (308.66666, 44) 82.833336x32
+Pressable::touch TouchArea (308.66666, 44) 82.833336x32
+ToggleButton::layout HorizontalLayout (308.66666, 44) 82.833336x32 layout=HorizontalLayout
+Text#5 Text (318.0833, 44) 64x32 role=Text label="Auto-Key"
+#11  (308.66666, 44) 0x0
+ActionButton#4 ActionButton (395.5, 44) 66.833336x32 role=Button label="Key Pose"
+ActionButton::frame PressableFace (395.5, 44) 66.833336x32
+PressableFace::press Pressable (395.5, 44) 66.833336x32
+Pressable::touch TouchArea (395.5, 44) 66.833336x32
+ActionButton::label Text (403.5, 44) 50.833336x32 role=Text label="Key Pose"
+#12  (395.5, 44) 0x0
+ToolBarSeparator#2 ToolBarSeparator (466.33334, 44) 1x32
+VerticalSeparator#2 VerticalSeparator (466.33334, 51) 1x18
+ToggleButton#5 ToggleButton (471.33334, 44) 71.833336x32 role=Button label="Deform"
+ToggleButton::frame PressableFace (471.33334, 44) 71.833336x32
+PressableFace::press Pressable (471.33334, 44) 71.833336x32
+Pressable::touch TouchArea (471.33334, 44) 71.833336x32
+ToggleButton::layout HorizontalLayout (471.33334, 44) 71.833336x32 layout=HorizontalLayout
+Text#6 Text (480.75, 44) 53x32 role=Text label="Deform"
+#13  (471.33334, 44) 0x0
+ActionButton#5 ActionButton (547.1667, 44) 84.833336x32 role=Button label="Key Deform"
+ActionButton::frame PressableFace (547.1667, 44) 84.833336x32
+PressableFace::press Pressable (547.1667, 44) 84.833336x32
+Pressable::touch TouchArea (547.1667, 44) 84.833336x32
+ActionButton::label Text (555.1667, 44) 68.833336x32 role=Text label="Key Deform"
+#14  (547.1667, 44) 0x0
+Separator#2 Separator (0, 79) 640x1
+HorizontalLayout#4 HorizontalLayout (0, 80) 640x32 layout=HorizontalLayout
+Slider#1 Slider (8, 84) 624x24 role=Slider
+Slider::fs KeyFocusScope (8, 84) 624x24
+VerticalLayout#2 VerticalLayout (8, 84) 624x24 layout=VerticalLayout
+Slider::track Rectangle (8, 84) 624x24
+Track#1 Track (8, 93) 624x6
+Rectangle#2 Rectangle (8, 93) 160x6
+Slider::handle Rectangle (160, 88) 16x16
+Slider::slider-touch TouchArea (8, 84) 624x24
+#15  (8, 84) 0x0
+Flickable#1 Flickable (0, 112) 640x128
+#16  (0, 112) 640x32
+TimelinePanel::track-list VerticalLayout (0, 112) 640x32 layout=VerticalLayout
+Rectangle#3 Rectangle (4, 116) 632x24
+HorizontalLayout#5 HorizontalLayout (4, 116) 632x24 layout=HorizontalLayout
+Text#7 Text (12, 116) 170x24 role=Text label="body · rotation"
+TimelinePanel::lane Rectangle (190, 116) 438x24
+#17  (190, 116) 438x24
+Separator#3 Separator (190, 128) 438x1
+Rectangle#4 Rectangle (302.5, 118) 2x20
+TouchArea#1 TouchArea (190, 116) 438x24
+Rectangle#5 Rectangle (191, 123) 10x10
+TouchArea#2 TouchArea (191, 123) 10x10
+Rectangle#6 Rectangle (404, 123) 10x10
+TouchArea#3 TouchArea (404, 123) 10x10

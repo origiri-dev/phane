@@ -1,0 +1,24 @@
+# origiri-hyohon baseline: accepted findings, one `[rule] key` per line.
+# Fix entries and delete them; regenerate with HYOHON_UPDATE_BASELINE=1.
+[accessibility] PropertiesPanelSpecimen/NumberInput#1/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#2/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#3/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#4/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#5/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#6/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#7/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#8/no-label
+[accessibility] PropertiesPanelSpecimen/NumberInput#9/no-label
+[accessibility] TimelinePanelSpecimen/NumberInput#1/no-label
+[accessibility] TimelinePanelSpecimen/Slider#1/no-label
+[accessibility] TimelinePanelSpecimen/TouchArea#1/no-keyboard
+[accessibility] TimelinePanelSpecimen/TouchArea#1/no-role
+[accessibility] TimelinePanelSpecimen/TouchArea#2/no-keyboard
+[accessibility] TimelinePanelSpecimen/TouchArea#2/no-role
+[accessibility] TimelinePanelSpecimen/TouchArea#3/no-keyboard
+[accessibility] TimelinePanelSpecimen/TouchArea#3/no-role
+[crisp-borders] TimelinePanelSpecimen/ActionButton::frame
+[crisp-borders] TimelinePanelSpecimen/NumberInput#1
+[crisp-borders] TimelinePanelSpecimen/ToggleButton::frame
+[hit-target] TimelinePanelSpecimen/TouchArea#2
+[hit-target] TimelinePanelSpecimen/TouchArea#3

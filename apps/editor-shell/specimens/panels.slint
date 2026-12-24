@@ -1,0 +1,84 @@
+// Specimens for the Orie editor shell's panels (run by origiri-hyohon).
+
+import { Tokens } from "@origiri/tokens.slint";
+import { OutlinerPanel } from "../ui/outliner_panel.slint";
+import { PropertiesPanel } from "../ui/properties_panel.slint";
+import { TimelinePanel } from "../ui/timeline_panel.slint";
+
+export { Tokens }
+
+export component OutlinerPanelSpecimen inherits Window {
+    preferred-width: 300px;
+    preferred-height: 360px;
+    background: Tokens.layer;
+
+    OutlinerPanel {
+        width: 100%;
+        height: 100%;
+        selected-index: 1;
+        can-delete: true;
+        can-move-down: true;
+        can-indent: true;
+        items: [
+            { label: "Robot", kind: "character", depth: 0, hidden: false, locked: false },
+            { label: "Body", kind: "sprite", depth: 1, hidden: false, locked: false },
+            { label: "Arm", kind: "bone", depth: 2, hidden: false, locked: true },
+            { label: "Shadow", kind: "sprite", depth: 1, hidden: true, locked: false },
+        ];
+    }
+}
+
+export component OutlinerPanelEmptySpecimen inherits Window {
+    preferred-width: 300px;
+    preferred-height: 240px;
+    background: Tokens.layer;
+
+    OutlinerPanel {
+        width: 100%;
+        height: 100%;
+    }
+}
+
+export component PropertiesPanelSpecimen inherits Window {
+    preferred-width: 320px;
+    preferred-height: 640px;
+    background: Tokens.layer;
+
+    PropertiesPanel {
+        width: 100%;
+        height: 100%;
+        has-selection: true;
+        selected-type: "Sprite";
+        selected-id: "body";
+        selected-name: "Body";
+        has-transform: true;
+        has-sprite: true;
+        sprite-vertex-count: 16;
+    }
+}
+
+export component TimelinePanelSpecimen inherits Window {
+    preferred-width: 640px;
+    preferred-height: 240px;
+    background: Tokens.layer;
+
+    TimelinePanel {
+        width: 100%;
+        height: 100%;
+        animation-names: ["idle", "walk"];
+        active-animation: 0;
+        duration: 2.0;
+        playhead: 0.5;
+        tracks: [
+            {
+                track-index: 0,
+                label: "body · rotation",
+                is-deform: false,
+                keys: [
+                    { key-index: 0, time: 0.0, fraction: 0.0, selected: false },
+                    { key-index: 1, time: 1.0, fraction: 0.5, selected: true },
+                ],
+            },
+        ];
+    }
+}

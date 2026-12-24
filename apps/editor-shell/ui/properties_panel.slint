@@ -36,14 +36,22 @@ component RefPickerRow inherits PropertyRow {
             overflow: elide;
         }
 
-        ActionButton {
-            text: "<";
-            clicked => { root.prev(); }
+        VerticalLayout {
+            alignment: center;
+
+            ActionButton {
+                text: "<";
+                clicked => { root.prev(); }
+            }
         }
 
-        ActionButton {
-            text: ">";
-            clicked => { root.next(); }
+        VerticalLayout {
+            alignment: center;
+
+            ActionButton {
+                text: ">";
+                clicked => { root.next(); }
+            }
         }
     }
 }
@@ -382,16 +390,24 @@ export component PropertiesPanel inherits Rectangle {
                     HorizontalLayout {
                         spacing: Tokens.spacing-medium;
 
-                        CheckBox {
-                            text: "Hidden";
-                            checked <=> root.selected-hidden;
-                            toggled(v) => { root.flags-changed(v, root.selected-locked); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            CheckBox {
+                                text: "Hidden";
+                                checked <=> root.selected-hidden;
+                                toggled(v) => { root.flags-changed(v, root.selected-locked); }
+                            }
                         }
 
-                        CheckBox {
-                            text: "Locked";
-                            checked <=> root.selected-locked;
-                            toggled(v) => { root.flags-changed(root.selected-hidden, v); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            CheckBox {
+                                text: "Locked";
+                                checked <=> root.selected-locked;
+                                toggled(v) => { root.flags-changed(root.selected-hidden, v); }
+                            }
                         }
                     }
                 }
@@ -460,16 +476,40 @@ export component PropertiesPanel inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ Number"; clicked => { root.authoring-action("add_input_number"); } }
-                        ActionButton { text: "+ Bool"; clicked => { root.authoring-action("add_input_bool"); } }
-                        ActionButton { text: "+ Trigger"; clicked => { root.authoring-action("add_input_trigger"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Number"; clicked => { root.authoring-action("add_input_number"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Bool"; clicked => { root.authoring-action("add_input_bool"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Trigger"; clicked => { root.authoring-action("add_input_trigger"); } }
+                        }
                     }
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ Event"; clicked => { root.authoring-action("add_event"); } }
-                        ActionButton { text: "+ StateMachine"; clicked => { root.authoring-action("add_state_machine"); } }
-                        ActionButton { text: "+ Gaze"; clicked => { root.authoring-action("add_pointer_follow"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Event"; clicked => { root.authoring-action("add_event"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ StateMachine"; clicked => { root.authoring-action("add_state_machine"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Gaze"; clicked => { root.authoring-action("add_pointer_follow"); } }
+                        }
                     }
                 }
 
@@ -616,36 +656,52 @@ export component PropertiesPanel inherits Rectangle {
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
 
-                        ToggleButton {
-                            text: "Normal";
-                            checked: root.blend-mode == 0;
-                            toggled => {
-                                root.blend-mode = 0;
-                                root.sprite-props-changed(Math.round(root.draw-order), 0);
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Normal";
+                                checked: root.blend-mode == 0;
+                                toggled => {
+                                    root.blend-mode = 0;
+                                    root.sprite-props-changed(Math.round(root.draw-order), 0);
+                                }
                             }
                         }
-                        ToggleButton {
-                            text: "Add";
-                            checked: root.blend-mode == 1;
-                            toggled => {
-                                root.blend-mode = 1;
-                                root.sprite-props-changed(Math.round(root.draw-order), 1);
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Add";
+                                checked: root.blend-mode == 1;
+                                toggled => {
+                                    root.blend-mode = 1;
+                                    root.sprite-props-changed(Math.round(root.draw-order), 1);
+                                }
                             }
                         }
-                        ToggleButton {
-                            text: "Mult";
-                            checked: root.blend-mode == 2;
-                            toggled => {
-                                root.blend-mode = 2;
-                                root.sprite-props-changed(Math.round(root.draw-order), 2);
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Mult";
+                                checked: root.blend-mode == 2;
+                                toggled => {
+                                    root.blend-mode = 2;
+                                    root.sprite-props-changed(Math.round(root.draw-order), 2);
+                                }
                             }
                         }
-                        ToggleButton {
-                            text: "Screen";
-                            checked: root.blend-mode == 3;
-                            toggled => {
-                                root.blend-mode = 3;
-                                root.sprite-props-changed(Math.round(root.draw-order), 3);
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Screen";
+                                checked: root.blend-mode == 3;
+                                toggled => {
+                                    root.blend-mode = 3;
+                                    root.sprite-props-changed(Math.round(root.draw-order), 3);
+                                }
                             }
                         }
                     }
@@ -682,19 +738,31 @@ export component PropertiesPanel inherits Rectangle {
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
 
-                        if !root.sprite-has-soft-body: ActionButton {
-                            text: "+ SoftBody";
-                            clicked => { root.add-soft-body(); }
+                        if !root.sprite-has-soft-body: VerticalLayout {
+                            alignment: center;
+
+                            ActionButton {
+                                text: "+ SoftBody";
+                                clicked => { root.add-soft-body(); }
+                            }
                         }
 
-                        ActionButton {
-                            text: root.sprite-has-skin ? "Rebind Skin" : "+ Auto Skin";
-                            clicked => { root.auto-bind-skin(); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton {
+                                text: root.sprite-has-skin ? "Rebind Skin" : "+ Auto Skin";
+                                clicked => { root.auto-bind-skin(); }
+                            }
                         }
 
-                        ActionButton {
-                            text: "+ ClipMask";
-                            clicked => { root.add-clip-mask(); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton {
+                                text: "+ ClipMask";
+                                clicked => { root.add-clip-mask(); }
+                            }
                         }
                     }
                 }
@@ -971,15 +1039,23 @@ export component PropertiesPanel inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ToggleButton {
-                            text: "Override";
-                            checked: root.layer-blend == 0;
-                            toggled => { root.layer-blend = 0; root.layer-changed(0, root.layer-weight); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Override";
+                                checked: root.layer-blend == 0;
+                                toggled => { root.layer-blend = 0; root.layer-changed(0, root.layer-weight); }
+                            }
                         }
-                        ToggleButton {
-                            text: "Additive";
-                            checked: root.layer-blend == 1;
-                            toggled => { root.layer-blend = 1; root.layer-changed(1, root.layer-weight); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Additive";
+                                checked: root.layer-blend == 1;
+                                toggled => { root.layer-blend = 1; root.layer-changed(1, root.layer-weight); }
+                            }
                         }
                     }
 
@@ -994,15 +1070,35 @@ export component PropertiesPanel inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ State"; clicked => { root.authoring-action("add_anim_state"); } }
-                        ActionButton { text: "+ Blend1D"; clicked => { root.authoring-action("add_blend1d"); } }
-                        ActionButton { text: "+ Blend2D"; clicked => { root.authoring-action("add_blend2d"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ State"; clicked => { root.authoring-action("add_anim_state"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Blend1D"; clicked => { root.authoring-action("add_blend1d"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Blend2D"; clicked => { root.authoring-action("add_blend2d"); } }
+                        }
                     }
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ Direct"; clicked => { root.authoring-action("add_direct_blend"); } }
-                        ActionButton { text: "+ Any Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Direct"; clicked => { root.authoring-action("add_direct_blend"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Any Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        }
                     }
                 }
 
@@ -1045,8 +1141,16 @@ export component PropertiesPanel inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ Point"; clicked => { root.authoring-action("add_blend_point1d"); } }
-                        ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Point"; clicked => { root.authoring-action("add_blend_point1d"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        }
                     }
                 }
 
@@ -1091,8 +1195,16 @@ export component PropertiesPanel inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ Point"; clicked => { root.authoring-action("add_blend_point2d"); } }
-                        ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Point"; clicked => { root.authoring-action("add_blend_point2d"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        }
                     }
                 }
 
@@ -1130,8 +1242,16 @@ export component PropertiesPanel inherits Rectangle {
                     show-divider: true;
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ Entry"; clicked => { root.authoring-action("add_direct_entry"); } }
-                        ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Entry"; clicked => { root.authoring-action("add_direct_entry"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Transition"; clicked => { root.authoring-action("add_transition"); } }
+                        }
                     }
                 }
 
@@ -1240,15 +1360,23 @@ export component PropertiesPanel inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ToggleButton {
-                            text: "Polygon";
-                            checked: root.hit-shape == 0;
-                            toggled => { root.hit-shape = 0; root.hit-shape-changed(0); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Polygon";
+                                checked: root.hit-shape == 0;
+                                toggled => { root.hit-shape = 0; root.hit-shape-changed(0); }
+                            }
                         }
-                        ToggleButton {
-                            text: "Mesh";
-                            checked: root.hit-shape == 1;
-                            toggled => { root.hit-shape = 1; root.hit-shape-changed(1); }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ToggleButton {
+                                text: "Mesh";
+                                checked: root.hit-shape == 1;
+                                toggled => { root.hit-shape = 1; root.hit-shape-changed(1); }
+                            }
                         }
                     }
 
@@ -1282,9 +1410,21 @@ export component PropertiesPanel inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: Tokens.spacing-small;
-                        ActionButton { text: "+ SetInput"; clicked => { root.authoring-action("add_set_input"); } }
-                        ActionButton { text: "+ Trigger"; clicked => { root.authoring-action("add_fire_trigger"); } }
-                        ActionButton { text: "+ Event"; clicked => { root.authoring-action("add_emit_event"); } }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ SetInput"; clicked => { root.authoring-action("add_set_input"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Trigger"; clicked => { root.authoring-action("add_fire_trigger"); } }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+
+                            ActionButton { text: "+ Event"; clicked => { root.authoring-action("add_emit_event"); } }
+                        }
                     }
                 }
 

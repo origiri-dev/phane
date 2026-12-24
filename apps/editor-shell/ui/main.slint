@@ -1,7 +1,9 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
-    ButtonEmphasis,
+    MenuBar,
+    MenuBarMenu,
+    MenuEntry,
     PaneCell,
     PaneGrounds,
     PaneHost,
@@ -13,8 +15,27 @@ import {
 import { OutlinerItem, OutlinerPanel } from "outliner_panel.slint";
 import { InputRow, PropertiesPanel } from "properties_panel.slint";
 import { TimelineKey, TimelinePanel, TimelineTrack } from "timeline_panel.slint";
+import { ShortcutDialog } from "shortcut_dialog.slint";
+import { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
+import {
+    ShortcutActionItem,
+    ShortcutBindingItem,
+    ShortcutCategoryGroup,
+    ShortcutCategoryOption,
+    ShortcutConflictInfo,
+    ShortcutKeyGroupItem,
+} from "@origiri-shortcuts/shortcuts_view.slint";
 
-export { PaneCell, OutlinerItem, InputRow, TimelineKey, TimelineTrack, Tokens }
+export { PaneCell, OutlinerItem, InputRow, TimelineKey, TimelineTrack, Tokens, MenuBarMenu, MenuEntry }
+export {
+    KeyboardKey,
+    ShortcutActionItem,
+    ShortcutBindingItem,
+    ShortcutCategoryGroup,
+    ShortcutCategoryOption,
+    ShortcutConflictInfo,
+    ShortcutKeyGroupItem,
+}
 
 export component MainWindow inherits Window {
     in property <string> window-title: "Orie Editor";
@@ -207,6 +228,36 @@ export component MainWindow inherits Window {
 
     // Pane Layout System
     in-out property <[PaneCell]> pane-cells: [];
+    in-out property <[MenuEntry]> pane-picker-items: [];
+    in-out property <[MenuBarMenu]> main-menus: [];
+    in-out property <bool> shortcuts-open: false;
+    in-out property <[ShortcutActionItem]> shortcut-action-items: [];
+    in-out property <[ShortcutCategoryGroup]> shortcut-category-groups: [];
+    in-out property <[ShortcutKeyGroupItem]> shortcut-key-groups: [];
+    in-out property <[ShortcutCategoryOption]> shortcut-category-options: [];
+    in-out property <[KeyboardKey]> shortcut-keyboard-keys: [];
+    in-out property <float> shortcut-keyboard-width-u: 15.0;
+    in-out property <float> shortcut-keyboard-height-u: 5.0;
+    in-out property <ShortcutConflictInfo> shortcut-pending-conflict;
+    in-out property <string> capturing-action-id: "";
+    in-out property <string> capturing-action-label: "";
+    in-out property <int> shortcut-editing-binding-index: -1;
+    in-out property <int> shortcut-active-filter-count: 0;
+    in-out property <[string]> shortcut-preset-names: [];
+    in-out property <string> shortcut-active-preset-name: "";
+    in-out property <bool> shortcut-active-preset-is-custom: false;
+    in-out property <string> shortcut-view-mode: "actions";
+    in-out property <string> shortcut-search-text: "";
+    in-out property <[string]> shortcut-search-key-tokens: [];
+    in-out property <string> shortcut-selected-action-id: "";
+    in-out property <ShortcutActionItem> shortcut-selected-action;
+    in-out property <bool> shortcut-filter-modified: false;
+    in-out property <bool> shortcut-filter-conflicts: false;
+    in-out property <bool> shortcut-filter-unbound: false;
+    in-out property <bool> shortcut-mod-ctrl: false;
+    in-out property <bool> shortcut-mod-shift: false;
+    in-out property <bool> shortcut-mod-alt: false;
+    in-out property <string> shortcut-capture-trigger-mode: "press";
     in-out property <int> maximized-leaf-id: -1;
 
     // Pane Callbacks
@@ -303,14 +354,42 @@ export component MainWindow inherits Window {
     // kind: 0 = left down, 1 = right down, 2 = middle down, 3 = release, 4 = move, 5 = exit
     callback viewport-mouse-event(int, length, length, bool);
     callback viewport-wheel-event(length, length, float);
-    callback shortcut-key(string, bool, bool) -> bool;
+    callback shortcut-key(string, bool, bool, bool, bool) -> bool;
+    callback menu-triggered(string, string);
+    callback pane-picker-picked(string, int, string);
+    callback shortcut-search-text-changed(string);
+    callback shortcut-category-toggled(string);
+    callback shortcut-status-filters-changed(bool, bool, bool);
+    callback shortcut-clear-filters();
+    callback shortcut-toggle-category-section(string);
+    callback shortcut-select-action(string);
+    callback shortcut-edit-binding(string, int);
+    callback shortcut-update-binding-trigger(string, int, string);
+    callback shortcut-search-key-recorded(string, bool, bool, bool, bool);
+    callback shortcut-search-key-cleared();
+    callback shortcut-keyboard-modifiers-changed(bool, bool, bool);
+    callback shortcut-keyboard-key-clicked(string);
+    callback shortcut-capture-modifiers-changed(bool, bool, bool, bool);
+    callback shortcut-capture-started(string);
+    callback shortcut-capture-cancelled();
+    callback shortcut-key-captured(string, int, string, bool, bool, bool, bool, string);
+    callback shortcut-remove-binding(string, int);
+    callback shortcut-reset-action(string);
+    callback shortcut-reset-defaults();
+    callback shortcut-preset-selected(int);
+    callback shortcut-create-preset(string);
+    callback shortcut-delete-preset();
+    callback shortcut-resolve-conflict(string);
 
     forward-focus: main-focus;
 
     main-focus := FocusScope {
         capture-key-pressed(event) => {
+            if (root.shortcuts-open) {
+                return reject;
+            }
             if (event.modifiers.control) {
-                if (root.shortcut-key(event.text, true, event.modifiers.shift)) {
+                if (root.shortcut-key(event.text, true, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)) {
                     return accept;
                 }
             }
@@ -318,7 +397,7 @@ export component MainWindow inherits Window {
         }
 
         key-pressed(event) => {
-            if (root.shortcut-key(event.text, event.modifiers.control, event.modifiers.shift)) {
+            if (!root.shortcuts-open && root.shortcut-key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)) {
                 return accept;
             }
             return reject;
@@ -327,7 +406,27 @@ export component MainWindow inherits Window {
         VerticalLayout {
             spacing: 0px;
 
-            // Top Toolbar
+            // Menu bar: every command, with its current shortcut.
+            Rectangle {
+                height: Tokens.control-height;
+                z: 100;
+                background: Tokens.layer;
+
+                MenuBar {
+                    x: Tokens.spacing-small;
+                    width: parent.width - Tokens.spacing-small * 2;
+                    height: parent.height;
+                    owner: "main-menu";
+                    container-right: parent.width;
+                    menus: root.main-menus;
+                    triggered(menu, item) => {
+                        root.menu-triggered(menu, item);
+                        main-focus.focus();
+                    }
+                }
+            }
+
+            // Toolbar: history, mode and edit tools.
             ToolBar {
                 Text {
                     text: "Orie";
@@ -339,44 +438,24 @@ export component MainWindow inherits Window {
 
                 ToolBarSeparator {}
 
-                ActionButton {
-                    text: "New";
-                    clicked => { root.new-project(); }
+                VerticalLayout {
+                    alignment: center;
+
+                    ActionButton {
+                        text: "Undo";
+                        enabled: root.can-undo;
+                        clicked => { root.undo(); }
+                    }
                 }
 
-                ActionButton {
-                    text: "Open";
-                    clicked => { root.open-project(); }
-                }
+                VerticalLayout {
+                    alignment: center;
 
-                ActionButton {
-                    text: root.dirty ? "Save *" : "Save";
-                    clicked => { root.save-project(); }
-                }
-
-                ActionButton {
-                    text: "Save As";
-                    clicked => { root.save-project-as(); }
-                }
-
-                ActionButton {
-                    text: "Export .orie";
-                    emphasis: ButtonEmphasis.primary;
-                    clicked => { root.export-orie(); }
-                }
-
-                ToolBarSeparator {}
-
-                ActionButton {
-                    text: "Undo";
-                    enabled: root.can-undo;
-                    clicked => { root.undo(); }
-                }
-
-                ActionButton {
-                    text: "Redo";
-                    enabled: root.can-redo;
-                    clicked => { root.redo(); }
+                    ActionButton {
+                        text: "Redo";
+                        enabled: root.can-redo;
+                        clicked => { root.redo(); }
+                    }
                 }
 
                 ToolBarSeparator {}
@@ -405,9 +484,13 @@ export component MainWindow inherits Window {
                     toggled => { root.select-edit-tool(2); }
                 }
 
-                ActionButton {
-                    text: "Fit";
-                    clicked => { root.fit-view(); }
+                VerticalLayout {
+                    alignment: center;
+
+                    ActionButton {
+                        text: "Fit";
+                        clicked => { root.fit-view(); }
+                    }
                 }
             }
 
@@ -436,7 +519,7 @@ export component MainWindow inherits Window {
 
                         // Viewport cell
                         if cell.view-type == "viewport": Rectangle {
-                            background: #14141c;
+                            background: Tokens.background;
 
                             init => {
                                 root.viewport-resized(self.width, self.height);
@@ -704,6 +787,8 @@ export component MainWindow inherits Window {
                     height: 100%;
                     cells: root.pane-cells;
                     maximized-leaf-id: root.maximized-leaf-id;
+                    picker-items: root.pane-picker-items;
+                    picker-picked(kind, target, entry) => { root.pane-picker-picked(kind, target, entry); }
 
                     relayout(w, h) => { root.relayout(w, h); }
                     select-tab(id, index) => { root.select-tab(id, index); }
@@ -727,6 +812,71 @@ export component MainWindow inherits Window {
                 center-text: root.status-center;
                 right-info-text: root.status-right;
             }
+        }
+    }
+
+    if root.shortcuts-open: ShortcutDialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        z: 200;
+        action-items: root.shortcut-action-items;
+        category-groups: root.shortcut-category-groups;
+        shortcut-items: root.shortcut-key-groups;
+        category-options: root.shortcut-category-options;
+        keyboard-keys: root.shortcut-keyboard-keys;
+        keyboard-width-u: root.shortcut-keyboard-width-u;
+        keyboard-height-u: root.shortcut-keyboard-height-u;
+        pending-conflict: root.shortcut-pending-conflict;
+        capturing-action-id: root.capturing-action-id;
+        capturing-action-label: root.capturing-action-label;
+        editing-binding-index: root.shortcut-editing-binding-index;
+        active-filter-count: root.shortcut-active-filter-count;
+        preset-names: root.shortcut-preset-names;
+        active-preset-name: root.shortcut-active-preset-name;
+        active-preset-is-custom: root.shortcut-active-preset-is-custom;
+        view-mode <=> root.shortcut-view-mode;
+        search-text <=> root.shortcut-search-text;
+        search-key-tokens <=> root.shortcut-search-key-tokens;
+        selected-action-id <=> root.shortcut-selected-action-id;
+        selected-action <=> root.shortcut-selected-action;
+        filter-modified <=> root.shortcut-filter-modified;
+        filter-conflicts <=> root.shortcut-filter-conflicts;
+        filter-unbound <=> root.shortcut-filter-unbound;
+        mod-ctrl <=> root.shortcut-mod-ctrl;
+        mod-shift <=> root.shortcut-mod-shift;
+        mod-alt <=> root.shortcut-mod-alt;
+        capture-trigger-mode <=> root.shortcut-capture-trigger-mode;
+
+        search-text-changed(t) => { root.shortcut-search-text-changed(t); }
+        category-toggled(cat) => { root.shortcut-category-toggled(cat); }
+        status-filters-changed(m, c, u) => { root.shortcut-status-filters-changed(m, c, u); }
+        clear-filters => { root.shortcut-clear-filters(); }
+        toggle-category-section(cat) => { root.shortcut-toggle-category-section(cat); }
+        select-action(id) => { root.shortcut-select-action(id); }
+        edit-binding(id, idx) => { root.shortcut-edit-binding(id, idx); }
+        update-binding-trigger(id, idx, m) => { root.shortcut-update-binding-trigger(id, idx, m); }
+        search-key-recorded(k, c, s, a, m) => { root.shortcut-search-key-recorded(k, c, s, a, m); }
+        search-key-cleared => { root.shortcut-search-key-cleared(); }
+        keyboard-modifiers-changed(c, s, a) => { root.shortcut-keyboard-modifiers-changed(c, s, a); }
+        keyboard-key-clicked(k) => { root.shortcut-keyboard-key-clicked(k); }
+        capture-modifiers-changed(c, s, a, m) => { root.shortcut-capture-modifiers-changed(c, s, a, m); }
+        start-capture(id) => { root.shortcut-capture-started(id); }
+        cancel-capture => { root.shortcut-capture-cancelled(); }
+        key-captured(id, bi, key, ctrl, shift, alt, meta, mode) => { root.shortcut-key-captured(id, bi, key, ctrl, shift, alt, meta, mode); }
+        remove-binding(id, idx) => { root.shortcut-remove-binding(id, idx); }
+        reset-action(id) => { root.shortcut-reset-action(id); }
+        reset-all => { root.shortcut-reset-defaults(); }
+        preset-selected(idx) => { root.shortcut-preset-selected(idx); }
+        create-preset(name) => { root.shortcut-create-preset(name); }
+        delete-preset => { root.shortcut-delete-preset(); }
+        resolve-conflict(mode) => { root.shortcut-resolve-conflict(mode); }
+        closed => {
+            root.shortcut-capture-cancelled();
+            root.shortcut-resolve-conflict("cancel");
+            root.shortcuts-open = false;
+            main-focus.focus();
         }
     }
 }

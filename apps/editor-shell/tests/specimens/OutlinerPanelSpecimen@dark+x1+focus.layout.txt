@@ -1,0 +1,96 @@
+OutlinerPanel#1 OutlinerPanel (0, 0) 300x360
+VerticalLayout#1 VerticalLayout (0, 0) 300x360 layout=VerticalLayout
+ToolBar#1 ToolBar (0, 0) 300x40
+#1  (0, 0) 300x40
+HorizontalLayout#1 HorizontalLayout (0, 0) 300x40 layout=HorizontalLayout
+VerticalLayout#2 VerticalLayout (8, 4) 72x32 layout=VerticalLayout
+ActionButton#1 ActionButton (8, 4) 72x32 role=Button label="+ Image"
+ActionButton::frame PressableFace (8, 4) 72x32
+PressableFace::press Pressable (8, 4) 72x32 focused
+Pressable::touch TouchArea (8, 4) 72x32
+ActionButton::label Text (16, 4) 56x32 role=Text label="+ Image"
+#2  (8, 4) 0x0
+FocusRing#1 FocusRing (8, 4) 72x32
+Rectangle#1 Rectangle (6, 2) 76x36
+VerticalLayout#3 VerticalLayout (84, 4) 67x32 layout=VerticalLayout
+ActionButton#2 ActionButton (84, 4) 67x32 role=Button label="+ Node"
+ActionButton::frame PressableFace (84, 4) 67x32
+PressableFace::press Pressable (84, 4) 67x32
+Pressable::touch TouchArea (84, 4) 67x32
+ActionButton::label Text (92, 4) 51x32 role=Text label="+ Node"
+#3  (84, 4) 0x0
+VerticalLayout#4 VerticalLayout (155, 4) 65x32 layout=VerticalLayout
+ActionButton#3 ActionButton (155, 4) 65x32 role=Button label="+ Bone"
+ActionButton::frame PressableFace (155, 4) 65x32
+PressableFace::press Pressable (155, 4) 65x32
+Pressable::touch TouchArea (155, 4) 65x32
+ActionButton::label Text (163, 4) 49x32 role=Text label="+ Bone"
+#4  (155, 4) 0x0
+VerticalLayout#5 VerticalLayout (224, 4) 64x32 layout=VerticalLayout
+ActionButton#4 ActionButton (224, 4) 64x32 role=Button label="Del"
+ActionButton::frame PressableFace (224, 4) 64x32
+PressableFace::press Pressable (224, 4) 64x32
+Pressable::touch TouchArea (224, 4) 64x32
+ActionButton::label Text (232, 4) 48x32 role=Text label="Del"
+#5  (224, 4) 0x0
+Separator#1 Separator (0, 39) 300x1
+ToolBar#2 ToolBar (0, 40) 300x40
+#6  (0, 40) 300x40
+HorizontalLayout#2 HorizontalLayout (0, 40) 300x40 layout=HorizontalLayout
+VerticalLayout#6 VerticalLayout (8, 44) 64x32 layout=VerticalLayout
+ActionButton#5 ActionButton (8, 44) 64x32 role=Button label="Up"
+ActionButton::frame PressableFace (8, 44) 64x32
+PressableFace::press Pressable (8, 44) 64x32
+Pressable::touch TouchArea (8, 44) 64x32
+ActionButton::label Text (16, 44) 48x32 role=Text label="Up"
+#7  (8, 44) 0x0
+VerticalLayout#7 VerticalLayout (76, 44) 64x32 layout=VerticalLayout
+ActionButton#6 ActionButton (76, 44) 64x32 role=Button label="Down"
+ActionButton::frame PressableFace (76, 44) 64x32
+PressableFace::press Pressable (76, 44) 64x32
+Pressable::touch TouchArea (76, 44) 64x32
+ActionButton::label Text (84, 44) 48x32 role=Text label="Down"
+#8  (76, 44) 0x0
+ToolBarSeparator#1 ToolBarSeparator (144, 44) 1x32
+VerticalSeparator#1 VerticalSeparator (144, 51) 1x18
+VerticalLayout#8 VerticalLayout (149, 44) 66x32 layout=VerticalLayout
+ActionButton#7 ActionButton (149, 44) 66x32 role=Button label="Unnest"
+ActionButton::frame PressableFace (149, 44) 66x32
+PressableFace::press Pressable (149, 44) 66x32
+Pressable::touch TouchArea (149, 44) 66x32
+ActionButton::label Text (157, 44) 50x32 role=Text label="Unnest"
+#9  (149, 44) 0x0
+VerticalLayout#9 VerticalLayout (219, 44) 64x32 layout=VerticalLayout
+ActionButton#8 ActionButton (219, 44) 64x32 role=Button label="Nest"
+ActionButton::frame PressableFace (219, 44) 64x32
+PressableFace::press Pressable (219, 44) 64x32
+Pressable::touch TouchArea (219, 44) 64x32
+ActionButton::label Text (227, 44) 48x32 role=Text label="Nest"
+#10  (219, 44) 0x0
+Separator#2 Separator (0, 79) 300x1
+OutlinerPanel::list NavigableFrame (0, 80) 300x280 role=List
+NavigableFrame::nav Navigable (0, 80) 300x280
+Flickable#1 Flickable (0, 80) 300x280
+#11  (0, 80) 300x139
+OutlinerPanel::rows VerticalLayout (0, 80) 300x139 layout=VerticalLayout
+Wash#1 Wash (4, 84) 292x32 role=ListItem label="Robot"
+OutlinerPanel::touch TouchArea (4, 84) 292x32
+HorizontalLayout#3 HorizontalLayout (4, 84) 292x32 layout=HorizontalLayout
+Text#1 Text (12, 84) 214x32 role=Text label="Robot"
+Text#2 Text (230, 84) 58x32 role=Text label="character"
+Wash#2 Wash (4, 117) 292x32 role=ListItem label="Body"
+OutlinerPanel::touch TouchArea (4, 117) 292x32
+HorizontalLayout#4 HorizontalLayout (4, 117) 292x32 layout=HorizontalLayout
+Text#3 Text (28, 117) 221x32 role=Text label="Body"
+Text#4 Text (253, 117) 35x32 role=Text label="sprite"
+Wash#3 Wash (4, 150) 292x32 role=ListItem label="Arm"
+OutlinerPanel::touch TouchArea (4, 150) 292x32
+HorizontalLayout#5 HorizontalLayout (4, 150) 292x32 layout=HorizontalLayout
+Text#5 Text (44, 150) 208x32 role=Text label="Arm"
+Text#6 Text (256, 150) 32x32 role=Text label="bone"
+Wash#4 Wash (4, 183) 292x32 role=ListItem label="Shadow"
+OutlinerPanel::touch TouchArea (4, 183) 292x32
+HorizontalLayout#6 HorizontalLayout (4, 183) 292x32 layout=HorizontalLayout
+Text#7 Text (28, 183) 221x32 role=Text label="Shadow"
+Text#8 Text (253, 183) 35x32 role=Text label="sprite"
+#12  (0, 80) 0x0

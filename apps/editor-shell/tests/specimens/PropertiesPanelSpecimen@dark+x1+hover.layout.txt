@@ -1,0 +1,244 @@
+PropertiesPanel#1 PropertiesPanel (0, 0) 320x640
+Flickable#1 Flickable (0, 0) 320x640
+#1  (0, 0) 320x759
+PropertiesPanel::body VerticalLayout (0, 0) 320x759 layout=VerticalLayout
+VerticalLayout#1 VerticalLayout (8, 8) 304x743 layout=VerticalLayout
+PropertySection#1 PropertySection (8, 8) 304x125 layout=VerticalLayout
+Text#1 Text (8, 8) 304x24 role=Text label="Sprite"
+PropertyRow#1 PropertyRow (8, 40) 304x32 layout=HorizontalLayout
+VerticalLayout#2 VerticalLayout (8, 40) 42x32 layout=VerticalLayout
+Text#2 Text (8, 45.5) 42x21 role=Text label="Name"
+HorizontalLayout#1 HorizontalLayout (259, 40) 53x32 layout=HorizontalLayout
+TextField#1 TextField (259, 40) 53x32
+#2  (259, 40) 53x32
+HorizontalLayout#2 HorizontalLayout (259, 40) 53x32 layout=HorizontalLayout
+TextField::input TextInput (267, 40) 37x32 role=TextInput label="(unnamed)"
+TextField::touch TouchArea (259, 40) 53x32
+PropertyRow#2 PropertyRow (8, 80) 304x21 layout=HorizontalLayout
+VerticalLayout#3 VerticalLayout (8, 80) 15x21 layout=VerticalLayout
+Text#3 Text (8, 80) 15x21 role=Text label="ID"
+HorizontalLayout#3 HorizontalLayout (281, 80) 31x21 layout=HorizontalLayout
+Text#4 Text (281, 80) 31x21 role=Text label="body"
+HorizontalLayout#4 HorizontalLayout (8, 109) 304x24 layout=HorizontalLayout
+VerticalLayout#4 VerticalLayout (8, 109) 78x24 layout=VerticalLayout
+CheckBox#1 CheckBox (8, 109) 78x24 role=Checkbox label="Hidden"
+CheckBox::control Pressable (8, 109) 78x24
+Pressable::touch TouchArea (8, 109) 78x24
+CheckBox::layout HorizontalLayout (8, 109) 78x24 layout=HorizontalLayout
+VerticalLayout#5 VerticalLayout (8, 109) 18x24 layout=VerticalLayout
+CheckBox::box Rectangle (8, 112) 18x18
+Text#5 Text (34, 109) 52x24 role=Text label="Hidden"
+#3  (8, 109) 0x0
+VerticalLayout#6 VerticalLayout (94, 109) 77x24 layout=VerticalLayout
+CheckBox#2 CheckBox (94, 109) 77x24 role=Checkbox label="Locked"
+CheckBox::control Pressable (94, 109) 77x24
+Pressable::touch TouchArea (94, 109) 77x24
+CheckBox::layout HorizontalLayout (94, 109) 77x24 layout=HorizontalLayout
+VerticalLayout#7 VerticalLayout (94, 109) 18x24 layout=VerticalLayout
+CheckBox::box Rectangle (94, 112) 18x18
+Text#6 Text (120, 109) 51x24 role=Text label="Locked"
+#4  (94, 109) 0x0
+PropertySection#2 PropertySection (8, 149) 304x313 layout=VerticalLayout
+Separator#1 Separator (8, 149) 304x1
+Text#7 Text (8, 158) 304x24 role=Text label="Transform"
+PropertyRow#3 PropertyRow (8, 190) 304x32 layout=HorizontalLayout
+VerticalLayout#8 VerticalLayout (8, 190) 9x32 layout=VerticalLayout
+Text#8 Text (8, 195.5) 9x21 role=Text label="X"
+HorizontalLayout#5 HorizontalLayout (172, 190) 140x32 layout=HorizontalLayout
+NumberInput#1 NumberInput (172, 190) 140x32 role=Spinbox
+Rectangle#1 Rectangle (173, 191) 138x30
+#5  (173, 191) 138x30
+HorizontalLayout#6 HorizontalLayout (173, 191) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 191) 24x30
+NumberInput::step-down-text Icon (179, 200) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 191) 24x30
+NumberInput::center-area Rectangle (197, 191) 90x30
+NumberInput::display-text Text (197, 191) 90x30
+NumberInput::scrub Scrubbable (197, 191) 90x30
+Scrubbable::touch TouchArea (197, 191) 90x30
+NumberInput::step-up-rect Wash (287, 191) 24x30
+NumberInput::step-up-text Icon (293, 200) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 191) 24x30
+#6  (172, 190) 0x0
+PropertyRow#4 PropertyRow (8, 230) 304x32 layout=HorizontalLayout
+VerticalLayout#9 VerticalLayout (8, 230) 8x32 layout=VerticalLayout
+Text#9 Text (8, 235.5) 8x21 role=Text label="Y"
+HorizontalLayout#7 HorizontalLayout (172, 230) 140x32 layout=HorizontalLayout
+NumberInput#2 NumberInput (172, 230) 140x32 role=Spinbox
+Rectangle#2 Rectangle (173, 231) 138x30
+#7  (173, 231) 138x30
+HorizontalLayout#8 HorizontalLayout (173, 231) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 231) 24x30
+NumberInput::step-down-text Icon (179, 240) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 231) 24x30
+NumberInput::center-area Rectangle (197, 231) 90x30
+NumberInput::display-text Text (197, 231) 90x30
+NumberInput::scrub Scrubbable (197, 231) 90x30
+Scrubbable::touch TouchArea (197, 231) 90x30
+NumberInput::step-up-rect Wash (287, 231) 24x30
+NumberInput::step-up-text Icon (293, 240) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 231) 24x30
+#8  (172, 230) 0x0
+PropertyRow#5 PropertyRow (8, 270) 304x32 layout=HorizontalLayout
+VerticalLayout#10 VerticalLayout (8, 270) 60x32 layout=VerticalLayout
+Text#10 Text (8, 275.5) 60x21 role=Text label="Rotation"
+HorizontalLayout#9 HorizontalLayout (172, 270) 140x32 layout=HorizontalLayout
+NumberInput#3 NumberInput (172, 270) 140x32 role=Spinbox
+Rectangle#3 Rectangle (173, 271) 138x30
+#9  (173, 271) 138x30
+HorizontalLayout#10 HorizontalLayout (173, 271) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 271) 24x30
+NumberInput::step-down-text Icon (179, 280) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 271) 24x30
+NumberInput::center-area Rectangle (197, 271) 90x30
+NumberInput::display-text Text (197, 271) 90x30
+NumberInput::scrub Scrubbable (197, 271) 90x30
+Scrubbable::touch TouchArea (197, 271) 90x30
+NumberInput::step-up-rect Wash (287, 271) 24x30
+NumberInput::step-up-text Icon (293, 280) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 271) 24x30
+#10  (172, 270) 0x0
+PropertyRow#6 PropertyRow (8, 310) 304x32 layout=HorizontalLayout
+VerticalLayout#11 VerticalLayout (8, 310) 50x32 layout=VerticalLayout
+Text#11 Text (8, 315.5) 50x21 role=Text label="Scale X"
+HorizontalLayout#11 HorizontalLayout (172, 310) 140x32 layout=HorizontalLayout
+NumberInput#4 NumberInput (172, 310) 140x32 role=Spinbox
+Rectangle#4 Rectangle (173, 311) 138x30
+#11  (173, 311) 138x30
+HorizontalLayout#12 HorizontalLayout (173, 311) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 311) 24x30
+NumberInput::step-down-text Icon (179, 320) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 311) 24x30
+NumberInput::center-area Rectangle (197, 311) 90x30
+NumberInput::display-text Text (197, 311) 90x30
+NumberInput::scrub Scrubbable (197, 311) 90x30
+Scrubbable::touch TouchArea (197, 311) 90x30
+NumberInput::step-up-rect Wash (287, 311) 24x30
+NumberInput::step-up-text Icon (293, 320) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 311) 24x30
+#12  (172, 310) 0x0
+PropertyRow#7 PropertyRow (8, 350) 304x32 layout=HorizontalLayout
+VerticalLayout#12 VerticalLayout (8, 350) 50x32 layout=VerticalLayout
+Text#12 Text (8, 355.5) 50x21 role=Text label="Scale Y"
+HorizontalLayout#13 HorizontalLayout (172, 350) 140x32 layout=HorizontalLayout
+NumberInput#5 NumberInput (172, 350) 140x32 role=Spinbox
+Rectangle#5 Rectangle (173, 351) 138x30
+#13  (173, 351) 138x30
+HorizontalLayout#14 HorizontalLayout (173, 351) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 351) 24x30
+NumberInput::step-down-text Icon (179, 360) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 351) 24x30
+NumberInput::center-area Rectangle (197, 351) 90x30
+NumberInput::display-text Text (197, 351) 90x30
+NumberInput::scrub Scrubbable (197, 351) 90x30
+Scrubbable::touch TouchArea (197, 351) 90x30
+NumberInput::step-up-rect Wash (287, 351) 24x30
+NumberInput::step-up-text Icon (293, 360) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 351) 24x30
+#14  (172, 350) 0x0
+PropertyRow#8 PropertyRow (8, 390) 304x32 layout=HorizontalLayout
+VerticalLayout#13 VerticalLayout (8, 390) 54x32 layout=VerticalLayout
+Text#13 Text (8, 395.5) 54x21 role=Text label="Opacity"
+HorizontalLayout#15 HorizontalLayout (172, 390) 140x32 layout=HorizontalLayout
+NumberInput#6 NumberInput (172, 390) 140x32 role=Spinbox
+Rectangle#6 Rectangle (173, 391) 138x30
+#15  (173, 391) 138x30
+HorizontalLayout#16 HorizontalLayout (173, 391) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 391) 24x30
+NumberInput::step-down-text Icon (179, 400) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 391) 24x30
+NumberInput::center-area Rectangle (197, 391) 90x30
+NumberInput::display-text Text (197, 391) 90x30
+NumberInput::scrub Scrubbable (197, 391) 90x30
+Scrubbable::touch TouchArea (197, 391) 90x30
+NumberInput::step-up-rect Wash (287, 391) 24x30
+NumberInput::step-up-text Icon (293, 400) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 391) 24x30
+#16  (172, 390) 0x0
+ActionButton#1 ActionButton (8, 430) 81x32 role=Button label="+ HitArea"
+ActionButton::frame PressableFace (8, 430) 81x32
+PressableFace::press Pressable (8, 430) 81x32
+Pressable::touch TouchArea (8, 430) 81x32
+ActionButton::label Text (16, 430) 65x32 role=Text label="+ HitArea"
+#17  (8, 430) 0x0
+PropertySection#3 PropertySection (8, 478) 304x273 layout=VerticalLayout
+Separator#2 Separator (8, 478) 304x1
+Text#14 Text (8, 487) 304x24 role=Text label="Sprite & Mesh (16 verts)"
+PropertyRow#9 PropertyRow (8, 519) 304x32 layout=HorizontalLayout
+VerticalLayout#14 VerticalLayout (8, 519) 81x32 layout=VerticalLayout
+Text#15 Text (8, 524.5) 81x21 role=Text label="Draw Order"
+HorizontalLayout#17 HorizontalLayout (172, 519) 140x32 layout=HorizontalLayout
+NumberInput#7 NumberInput (172, 519) 140x32 role=Spinbox
+Rectangle#7 Rectangle (173, 520) 138x30
+#18  (173, 520) 138x30
+HorizontalLayout#18 HorizontalLayout (173, 520) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 520) 24x30
+NumberInput::step-down-text Icon (179, 529) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 520) 24x30
+NumberInput::center-area Rectangle (197, 520) 90x30
+NumberInput::display-text Text (197, 520) 90x30
+NumberInput::scrub Scrubbable (197, 520) 90x30
+Scrubbable::touch TouchArea (197, 520) 90x30
+NumberInput::step-up-rect Wash (287, 520) 24x30
+NumberInput::step-up-text Icon (293, 529) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 520) 24x30
+#19  (172, 519) 0x0
+HorizontalLayout#19 HorizontalLayout (8, 559) 304x32 layout=HorizontalLayout
+VerticalLayout#15 VerticalLayout (8, 559) 85x32 layout=VerticalLayout
+ToggleButton#1 ToggleButton (8, 559) 85x32 role=Button label="Normal"
+ToggleButton::frame PressableFace (8, 559) 85x32
+PressableFace::press Pressable (8, 559) 85x32
+Pressable::touch TouchArea (8, 559) 85x32
+ToggleButton::layout HorizontalLayout (8, 559) 85x32 layout=HorizontalLayout
+Text#16 Text (24, 559) 53x32 role=Text label="Normal"
+#20  (8, 559) 0x0
+VerticalLayout#16 VerticalLayout (97, 559) 60x32 layout=VerticalLayout
+ToggleButton#2 ToggleButton (97, 559) 60x32 role=Button label="Add"
+ToggleButton::frame PressableFace (97, 559) 60x32
+PressableFace::press Pressable (97, 559) 60x32
+Pressable::touch TouchArea (97, 559) 60x32
+ToggleButton::layout HorizontalLayout (97, 559) 60x32 layout=HorizontalLayout
+Text#17 Text (113, 559) 28x32 role=Text label="Add"
+#21  (97, 559) 0x0
+VerticalLayout#17 VerticalLayout (161, 559) 64x32 layout=VerticalLayout
+ToggleButton#3 ToggleButton (161, 559) 64x32 role=Button label="Mult"
+ToggleButton::frame PressableFace (161, 559) 64x32
+PressableFace::press Pressable (161, 559) 64x32
+Pressable::touch TouchArea (161, 559) 64x32
+ToggleButton::layout HorizontalLayout (161, 559) 64x32 layout=HorizontalLayout
+Text#18 Text (177, 559) 32x32 role=Text label="Mult"
+#22  (161, 559) 0x0
+VerticalLayout#18 VerticalLayout (229, 559) 81x32 layout=VerticalLayout
+ToggleButton#4 ToggleButton (229, 559) 81x32 role=Button label="Screen"
+ToggleButton::frame PressableFace (229, 559) 81x32
+PressableFace::press Pressable (229, 559) 81x32
+Pressable::touch TouchArea (229, 559) 81x32
+ToggleButton::layout HorizontalLayout (229, 559) 81x32 layout=HorizontalLayout
+Text#19 Text (245, 559) 49x32 role=Text label="Screen"
+#23  (229, 559) 0x0
+PropertyRow#10 PropertyRow (8, 599) 304x32 layout=HorizontalLayout
+VerticalLayout#19 VerticalLayout (8, 599) 64x32 layout=VerticalLayout
+Text#20 Text (8, 604.5) 64x21 role=Text label="Grid Cols"
+HorizontalLayout#20 HorizontalLayout (172, 599) 140x32 layout=HorizontalLayout
+NumberInput#8 NumberInput (172, 599) 140x32 role=Spinbox
+Rectangle#8 Rectangle (173, 600) 138x30
+#24  (173, 600) 138x30
+HorizontalLayout#21 HorizontalLayout (173, 600) 138x30 layout=HorizontalLayout
+NumberInput::step-down-rect Wash (173, 600) 24x30
+NumberInput::step-down-text Icon (179, 609) 12x12 role=Image
+NumberInput::step-down-touch TouchArea (173, 600) 24x30
+NumberInput::center-area Rectangle (197, 600) 90x30
+NumberInput::display-text Text (197, 600) 90x30
+NumberInput::scrub Scrubbable (197, 600) 90x30
+Scrubbable::touch TouchArea (197, 600) 90x30
+NumberInput::step-up-rect Wash (287, 600) 24x30
+NumberInput::step-up-text Icon (293, 609) 12x12 role=Image
+NumberInput::step-up-touch TouchArea (287, 600) 24x30
+#25  (172, 599) 0x0
+PropertyRow#11 PropertyRow (8, 639) 304x32 layout=HorizontalLayout
+VerticalLayout#20 VerticalLayout (8, 639) 71x32 layout=VerticalLayout
+HorizontalLayout#22 HorizontalLayout (172, 639) 140x32 layout=HorizontalLayout
+NumberInput#9 NumberInput (172, 639) 140x32 role=Spinbox
+Rectangle#9 Rectangle (173, 640) 138x30
+#26  (173, 640) 138x30
+#27  (172, 639) 0x0

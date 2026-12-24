@@ -5,6 +5,7 @@ mod camera2d;
 mod interactions;
 mod overlay;
 mod session;
+mod shortcut_editor;
 mod timeline;
 
 use std::cell::RefCell;
@@ -15,14 +16,16 @@ use std::time::Instant;
 
 use glam::{Affine2, Vec2};
 use orie_editor_shell::{
-    InputRow, MainWindow, OutlinerItem, TimelineKey, TimelineTrack, relayout_panes,
+    InputRow, MainWindow, OutlinerItem, TimelineKey, TimelineTrack, main_menus,
+    picker_menu_entries, relayout_panes,
 };
 use orie_format::{
     BlendMode, ConditionOp, FollowWhen, HitShape, Interpolation, LayerBlend, LoopMode, PointerEvent,
 };
 use orie_render_wgpu::{CharacterGpu, FileGpu, Renderer};
 use orie_runtime::{Character, File, InputKind};
-use orie_shell_state::PaneState;
+use orie_shell_state::{AppPaths, Keymap, OrieAction, PaneState};
+use origiri_shortcuts::Modifiers;
 use origiri_viewport::ViewportBridge;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -800,7 +803,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let appearance = orie_editor_shell::theme::Appearance::new(orie_editor_shell::theme::native());
     appearance.attach(&app);
     let cells_model: Rc<VecModel<orie_editor_shell::PaneCell>> = Rc::new(VecModel::default());
-    let pane_state = Rc::new(RefCell::new(PaneState::new()));
+    let paths = AppPaths::resolve();
+    if let Some(paths) = &paths
+        && let Err(err) = paths.ensure_dirs()
+    {
+        eprintln!("orie: cannot create the settings directory: {err}");
+    }
+    let workspace_path = paths.as_ref().map(AppPaths::workspace_path);
+    let keymap_path = paths.as_ref().map(AppPaths::keymap_path);
+    let pane_state = Rc::new(RefCell::new(
+        workspace_path.as_deref().map_or_else(PaneState::new, PaneState::load_from_file),
+    ));
+    app.set_pane_picker_items(ModelRc::new(VecModel::from(picker_menu_entries(
+        &pane_state.borrow().registry,
+    ))));
+    let keymap = Rc::new(RefCell::new(
+        keymap_path.as_deref().map_or_else(Keymap::default, Keymap::load_from_file),
+    ));
+    app.set_main_menus(ModelRc::new(VecModel::from(main_menus(&keymap.borrow()))));
+    shortcut_editor::attach(&app, keymap.clone(), keymap_path);
     app.set_pane_cells(ModelRc::from(cells_model));
     relayout_panes(&pane_state, &app);
 
@@ -986,31 +1007,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let pane_state = pane_state.clone();
+        let workspace_path = workspace_path.clone();
         let app_weak = app.as_weak();
         app.on_select_tab(move |group_id, index| {
             if let Some(app) = app_weak.upgrade() {
                 pane_state.borrow_mut().select_tab(group_id, index as usize);
                 relayout_panes(&pane_state, &app);
+                save_workspace(&pane_state.borrow(), workspace_path.as_deref());
             }
         });
     }
     {
         let pane_state = pane_state.clone();
+        let workspace_path = workspace_path.clone();
         let app_weak = app.as_weak();
         app.on_toggle_drawer(move |drawer_id| {
             if let Some(app) = app_weak.upgrade() {
                 pane_state.borrow_mut().toggle_drawer(drawer_id);
                 relayout_panes(&pane_state, &app);
+                save_workspace(&pane_state.borrow(), workspace_path.as_deref());
             }
         });
     }
     {
         let pane_state = pane_state.clone();
+        let workspace_path = workspace_path.clone();
         let app_weak = app.as_weak();
         app.on_convert_group(move |group_id| {
             if let Some(app) = app_weak.upgrade() {
                 pane_state.borrow_mut().convert_group(group_id);
                 relayout_panes(&pane_state, &app);
+                save_workspace(&pane_state.borrow(), workspace_path.as_deref());
             }
         });
     }
@@ -1046,8 +1073,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     {
         let pane_state = pane_state.clone();
+        let workspace_path = workspace_path.clone();
         app.on_resize_divider_end(move || {
             pane_state.borrow_mut().end_resize_divider();
+            save_workspace(&pane_state.borrow(), workspace_path.as_deref());
         });
     }
 
@@ -2257,91 +2286,87 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Keyboard shortcuts
-    {
-        let state = state.clone();
+    // Commands: a key press and a menu entry run the same action.
+    let run_action: Rc<dyn Fn(OrieAction) -> bool> = {
         let weak = app.as_weak();
-        let inputs = preview_inputs.clone();
-        let events = preview_events.clone();
-        app.on_shortcut_key(move |key, ctrl, shift| {
-            let mut st = state.borrow_mut();
-            let mut rebuild_inputs = false;
-            let mut redraw = false;
-
-            match (ctrl, shift, key.as_str()) {
-                (true, false, "z" | "Z" | "\u{1a}") => {
-                    if st.session.undo() {
-                        st.rebuild_runtime();
-                        rebuild_inputs = true;
-                        redraw = true;
-                    }
-                }
-                (true, true, "z" | "Z" | "\u{1a}") | (true, false, "y" | "Y" | "\u{19}") => {
-                    if st.session.redo() {
-                        st.rebuild_runtime();
-                        rebuild_inputs = true;
-                        redraw = true;
-                    }
-                }
-                (true, false, "s" | "S" | "\u{13}") => {
-                    do_save(&mut st, false);
-                }
-                (true, true, "s" | "S" | "\u{13}") => {
-                    do_save(&mut st, true);
-                }
-                (true, false, "o" | "O" | "\u{0f}") => {
-                    if do_open(&mut st) {
-                        events.set_vec(Vec::new());
-                        rebuild_inputs = true;
-                        redraw = true;
-                    }
-                }
-                (false, false, "1") if st.session.mode() == EditorMode::Edit => {
-                    st.session.set_tool(EditTool::Select);
-                    redraw = true;
-                }
-                (false, false, "2") if st.session.mode() == EditorMode::Edit => {
-                    st.session.set_tool(EditTool::Mesh);
-                    redraw = true;
-                }
-                (false, false, "3") if st.session.mode() == EditorMode::Edit => {
-                    st.session.set_tool(EditTool::PinPaint);
-                    redraw = true;
-                }
-                (false, false, "k" | "K") if st.session.mode() == EditorMode::Edit => {
-                    if st.session.key_selected_transform() {
-                        st.rebuild_runtime();
-                        redraw = true;
-                    }
-                }
-                (false, false, " ") if st.session.mode() == EditorMode::Edit => {
-                    st.session.toggle_timeline_playing();
-                    redraw = true;
-                }
-                (false, false, "f" | "F") => {
-                    st.fit_view();
-                    redraw = true;
-                }
-                (false, false, "\u{7f}" | "\u{8}") => {
-                    if st.session.mode() == EditorMode::Edit && st.session.delete_selected() {
-                        st.rebuild_runtime();
-                        rebuild_inputs = true;
-                        redraw = true;
-                    }
-                }
-                _ => return false,
+        let pane_state = pane_state.clone();
+        let workspace_path = workspace_path.clone();
+        Rc::new(move |action| {
+            let Some(app) = weak.upgrade() else {
+                return false;
+            };
+            if action.edits() && app.get_preview_mode() {
+                return false;
             }
-
-            if let Some(app) = weak.upgrade() {
-                sync_ui(&app, &st, &inputs, rebuild_inputs);
-                if redraw {
-                    app.window().request_redraw();
+            match action {
+                OrieAction::NewProject => app.invoke_new_project(),
+                OrieAction::OpenProject => app.invoke_open_project(),
+                OrieAction::SaveProject => app.invoke_save_project(),
+                OrieAction::SaveProjectAs => app.invoke_save_project_as(),
+                OrieAction::ExportOrie => app.invoke_export_orie(),
+                OrieAction::ImportImage => app.invoke_import_image(),
+                OrieAction::Undo => app.invoke_undo(),
+                OrieAction::Redo => app.invoke_redo(),
+                OrieAction::DeleteSelected => app.invoke_delete_node(),
+                OrieAction::KeyboardShortcuts => app.set_shortcuts_open(true),
+                OrieAction::ToolSelect => app.invoke_select_edit_tool(0),
+                OrieAction::ToolMesh => app.invoke_select_edit_tool(1),
+                OrieAction::ToolPinPaint => app.invoke_select_edit_tool(2),
+                OrieAction::TogglePreview => app.invoke_toggle_preview_mode(),
+                OrieAction::FitView => app.invoke_fit_view(),
+                OrieAction::ResetLayout => {
+                    pane_state.borrow_mut().reset_layout();
+                    relayout_panes(&pane_state, &app);
+                    save_workspace(&pane_state.borrow(), workspace_path.as_deref());
                 }
+                OrieAction::KeyPose => app.invoke_timeline_key_transform(),
+                OrieAction::TogglePlay => app.invoke_timeline_toggle_play(),
             }
             true
+        })
+    };
+    {
+        let keymap = keymap.clone();
+        let run_action = run_action.clone();
+        app.on_shortcut_key(move |key, ctrl, shift, alt, meta| {
+            let action = keymap.borrow().match_key(&key, Modifiers::new(ctrl, shift, alt, meta));
+            action.is_some_and(|action| run_action(action))
+        });
+    }
+    {
+        let run_action = run_action.clone();
+        app.on_menu_triggered(move |_menu, item| {
+            if let Some(action) = OrieAction::from_id(item.as_str()) {
+                run_action(action);
+            }
+        });
+    }
+    {
+        let weak = app.as_weak();
+        let pane_state = pane_state.clone();
+        let workspace_path = workspace_path.clone();
+        app.on_pane_picker_picked(move |kind, target, view| {
+            let changed = match kind.as_str() {
+                "change-type" => pane_state.borrow_mut().switch_pane_view(target, view.as_str()),
+                "add-tab" => pane_state.borrow_mut().add_tab_view(target, view.as_str()),
+                _ => false,
+            };
+            if changed && let Some(app) = weak.upgrade() {
+                relayout_panes(&pane_state, &app);
+                save_workspace(&pane_state.borrow(), workspace_path.as_deref());
+            }
         });
     }
 
     app.run()?;
     Ok(())
+}
+
+/// Saves the pane layout, when there is a place to save it.
+fn save_workspace(pane_state: &PaneState, path: Option<&std::path::Path>) {
+    if let Some(path) = path
+        && let Err(err) = pane_state.save_to_file(path)
+    {
+        eprintln!("orie: cannot save the pane layout: {err}");
+    }
 }

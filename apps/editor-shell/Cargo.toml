@@ -12,10 +12,17 @@ orie-shell-state = { workspace = true }
 origiri = { workspace = true }
 origiri-appearance = { workspace = true }
 origiri-icons = { workspace = true }
+origiri-keyboard = { workspace = true }
 origiri-panes = { workspace = true }
+origiri-shortcuts-view = { workspace = true }
 origiri-theme = { workspace = true }
 slint = { workspace = true }
 
 [build-dependencies]
 origiri-build = { workspace = true }
 slint-build = { workspace = true }
+
+[dev-dependencies]
+origiri-build = { workspace = true }
+origiri-hyohon = { workspace = true }
+origiri-hyohon-lint = { workspace = true }

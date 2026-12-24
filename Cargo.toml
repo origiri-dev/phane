@@ -38,8 +38,13 @@ origiri-appearance = { git = "https://github.com/origiri-dev/origiri-frameworks.
   "winit",
 ] }
 origiri-build = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-hyohon = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-hyohon-lint = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-icons = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-keyboard = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-panes = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-shortcuts = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-shortcuts-view = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-theme = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-viewport = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 # --- Crates.io ---
@@ -47,6 +52,7 @@ anyhow = "1"
 ash = "0.38"
 bitflags = "2"
 bytemuck = "1"
+directories = "6.0"
 glam = "0.33"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 pollster = "0.4"
