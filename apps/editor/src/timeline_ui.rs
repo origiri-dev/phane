@@ -305,9 +305,10 @@ mod tests {
     fn dragging_a_key_in_the_window_changes_the_character() {
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
-        window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
 
         let app = MainWindow::new().unwrap();
+        // Not before: the panes are told of the size when it changes.
+        window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
         let _workspace = origiri_workspace::Workspace::new(&app, orie_shell_state::default_panes(), None, |_| ());
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/characters/face");
         let session = EditorSession::open(root.as_ref()).unwrap();
