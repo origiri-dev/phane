@@ -2,7 +2,7 @@
 //! keys. The runtime plays them; the editor samples the same curves.
 
 use glam::Vec2;
-use orie_format::{Interpolation, KeyDeform, KeyFloat, LoopMode};
+use phane_format::{Interpolation, KeyDeform, KeyFloat, LoopMode};
 
 /// The keys around a time in a list sorted by time.
 enum Span {
@@ -181,7 +181,7 @@ fn solve(x1: f32, x2: f32, x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orie_format::KeyFrame;
+    use phane_format::KeyFrame;
 
     fn key(time: f32, value: f32, interpolation: Interpolation) -> KeyFloat {
         KeyFloat {

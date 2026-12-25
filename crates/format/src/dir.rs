@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! robot/
-//! ├─ orie.json               manifest: format, name, author, license, rig, files
+//! ├─ phane.json               manifest: format, name, author, license, rig, files
 //! ├─ rig.json                the Character and its component tree
 //! ├─ animations/*.json       further trees under the Character (one per file)
 //! ├─ state-machines/*.json
@@ -39,7 +39,7 @@ use crate::types::{Accessor, ComponentType, Kind};
 
 const BUFFER_ALIGN: usize = 16;
 
-/// The directory form's version (`format` in `orie.json`).
+/// The directory form's version (`format` in `phane.json`).
 pub const FORMAT: u32 = 2;
 
 #[derive(Deserialize)]
@@ -58,8 +58,8 @@ struct Manifest {
 
 /// Loads and validates a character directory into a runtime [`Document`].
 pub fn load(root: &Path) -> Result<Document, FormatError> {
-    let manifest: Manifest = serde_json::from_value(read_json(&root.join("orie.json"))?)
-        .map_err(|e| FormatError::Directory(format!("orie.json: {e}")))?;
+    let manifest: Manifest = serde_json::from_value(read_json(&root.join("phane.json"))?)
+        .map_err(|e| FormatError::Directory(format!("phane.json: {e}")))?;
     if manifest.format != FORMAT {
         return Err(FormatError::Directory(format!(
             "unsupported directory format {}",

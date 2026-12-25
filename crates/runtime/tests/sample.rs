@@ -4,13 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glam::{Affine2, Vec2};
-use orie_runtime::{Character, File, orie_format};
+use phane_runtime::{Character, File, phane_format};
 
 fn robot() -> Arc<File> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters/robot");
-    let document = orie_format::dir::load(&root).expect("the sample loads");
-    // Go through `.orie` like a host does.
-    File::load(&orie_format::orie_file::write(&document).unwrap()).unwrap()
+    let document = phane_format::dir::load(&root).expect("the sample loads");
+    // Go through `.phane` like a host does.
+    File::load(&phane_format::phane_file::write(&document).unwrap()).unwrap()
 }
 
 /// The top-center vertex of the sample's 6x8 grid (row 0, column 3).

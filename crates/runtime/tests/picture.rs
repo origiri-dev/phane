@@ -6,20 +6,20 @@ use std::sync::Arc;
 
 use glam::{Affine2, Vec2};
 use laminis_render::{PixelFormat, Precision, Samples, Target, render};
-use orie_runtime::orie_format::{self, BlendSpace, Kind};
-use orie_runtime::{Character, File};
+use phane_runtime::phane_format::{self, BlendSpace, Kind};
+use phane_runtime::{Character, File};
 
 fn load(name: &str, space: BlendSpace) -> Arc<File> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/characters")
         .join(name);
-    let mut project = orie_format::Project::load(&root).unwrap();
+    let mut project = phane_format::Project::load(&root).unwrap();
     let Kind::Character(character) = &mut project.rig.kind else {
         panic!("the root is the character");
     };
     character.blend_space = space;
-    // Go through `.orie` like a host does.
-    let bytes = orie_format::orie_file::write(&project.to_document().unwrap()).unwrap();
+    // Go through `.phane` like a host does.
+    let bytes = phane_format::phane_file::write(&project.to_document().unwrap()).unwrap();
     File::load(&bytes).unwrap()
 }
 
@@ -99,7 +99,7 @@ fn pupils_are_clipped_to_the_eyes() {
 
 #[test]
 fn a_blank_character_is_an_empty_picture() {
-    let blank = orie_format::Project::new("blank", 8.0, 8.0);
+    let blank = phane_format::Project::new("blank", 8.0, 8.0);
     let blank = File::from_document(blank.to_document().unwrap()).unwrap();
     let picture = Picture::of(&blank.instantiate());
     assert!(picture.pixels.iter().all(|&c| c == 0));

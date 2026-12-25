@@ -6,11 +6,11 @@ default:
 
 # Type-check UI shell and state only.
 check-fast:
-    cargo check -p orie-shell-state -p orie-editor-shell
+    cargo check -p phane-shell-state -p phane-editor-shell
 
 # Run unit tests in shell and state.
 test-fast:
-    cargo test -p orie-shell-state -p orie-editor-shell
+    cargo test -p phane-shell-state -p phane-editor-shell
 
 #[ Documentation ]
 

@@ -1,11 +1,11 @@
-//! Pure Rust shell state of the Orie editor: the pane layout and its views,
+//! Pure Rust shell state of the Phane editor: the pane layout and its views,
 //! the commands and their keymap, and where settings are kept.
 
 pub mod keymap;
 pub mod paths;
 pub mod settings;
 
-pub use keymap::{Keymap, OrieAction, orie_action_registry};
+pub use keymap::{Keymap, PhaneAction, phane_action_registry};
 pub use paths::AppPaths;
 pub use settings::Settings;
 
@@ -14,7 +14,7 @@ use origiri_panes::registry::{ViewDef, ViewRegistry};
 use origiri_panes::toolbar::ToolbarDirection;
 use origiri_panes::workspace::Panes;
 
-pub fn create_orie_tree() -> PaneNode {
+pub fn create_phane_tree() -> PaneNode {
     PaneNode::Split {
         id: Some(8),
         orientation: "vertical".into(),
@@ -81,7 +81,7 @@ pub const SETTINGS_SIZE: (f32, f32) = (860.0, 680.0);
 
 /// The views a pane can show. The viewport is pinned; the panels can be
 /// switched and added as tabs.
-pub fn orie_view_registry() -> ViewRegistry {
+pub fn phane_view_registry() -> ViewRegistry {
     ViewRegistry::new(vec![
         ViewDef::fixed("viewport", "Viewport"),
         ViewDef::new("outliner", "Outliner"),
@@ -91,12 +91,12 @@ pub fn orie_view_registry() -> ViewRegistry {
         // Its labels are to be read along a row.
         ViewDef::toolbar("tools", "Tools", ToolbarDirection::Row),
     ])
-    .expect("Orie's view registry is valid")
+    .expect("Phane's view registry is valid")
 }
 
 /// The editor's panes, in their default layout.
 pub fn default_panes() -> Panes {
-    Panes::new(orie_view_registry(), create_orie_tree())
+    Panes::new(phane_view_registry(), create_phane_tree())
 }
 
 #[cfg(test)]

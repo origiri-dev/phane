@@ -21,8 +21,8 @@ flake-parts.lib.mkFlake { inherit inputs; } {
       };
 
       packages = rec {
-        default = orie;
-        orie = pkgs.callPackage ./pkgs/orie.nix { inherit craneLib; };
+        default = phane;
+        phane = pkgs.callPackage ./pkgs/phane.nix { inherit craneLib; };
       };
     };
 }

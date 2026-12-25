@@ -1,14 +1,14 @@
 [package]
-name = "orie-cli"
+name = "phane-cli"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "orie"
+name = "phane"
 path = "src/main.rs"
 
 [dependencies]
-orie-format = { workspace = true }
+phane-format = { workspace = true }
 anyhow = { workspace = true }
 image = { workspace = true }
 serde_json = { workspace = true }

@@ -1,5 +1,5 @@
 //! The keyboard shortcut editor: connects origiri's `ShortcutsView`, shown
-//! by the settings pane, to Orie's keymap.
+//! by the settings pane, to Phane's keymap.
 //!
 //! [`UiState`] is the one source of what the view shows. Every callback
 //! changes it (or the keymap) and then [`ShortcutEditor::refresh`] writes
@@ -10,11 +10,11 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use orie_editor_shell::{
+use phane_editor_shell::{
     KeyboardKey, MainWindow, MenuIcons, ShortcutActionItem, ShortcutBindingItem, ShortcutCategoryGroup,
     ShortcutCategoryOption, ShortcutConflictInfo, ShortcutKeyGroupItem, Shortcuts, check_menus, main_menus,
 };
-use orie_shell_state::Keymap;
+use phane_shell_state::Keymap;
 use origiri_shortcuts::{
     ActionDef, Conflict, InputSource, KeyStroke, Keymap as EngineKeymap, Modifiers, SearchFilter,
     SearchQuery, TriggerMode, display_key_label, is_modifier_only, normalize_key_name,
@@ -330,7 +330,7 @@ impl ShortcutEditor {
     fn bind(&self, action_id: &str, index: Option<usize>, stroke: KeyStroke) {
         if !runs_a_command(&stroke) {
             self.refresh();
-            self.report("Orie's commands run on a key press only", "error");
+            self.report("Phane's commands run on a key press only", "error");
             return;
         }
         let free = self
@@ -528,7 +528,7 @@ impl ShortcutEditor {
     }
 }
 
-/// Whether Orie can run a command bound to `stroke`: the window routes key
+/// Whether Phane can run a command bound to `stroke`: the window routes key
 /// presses to the keymap, and nothing else.
 fn runs_a_command(stroke: &KeyStroke) -> bool {
     stroke.mode == TriggerMode::Press && stroke.key_id().is_some()
@@ -689,7 +689,7 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orie_shell_state::OrieAction;
+    use phane_shell_state::PhaneAction;
 
     #[test]
     fn every_keycap_has_a_label_and_an_id_keystrokes_use() {
@@ -746,7 +746,7 @@ mod tests {
     #[test]
     fn replacing_a_binding_keeps_the_others() {
         let mut keymap = Keymap::default();
-        let redo = OrieAction::Redo.id();
+        let redo = PhaneAction::Redo.id();
         put_binding(keymap.engine_mut(), redo, Some(0), KeyStroke::ctrl("r"));
         assert_eq!(
             keymap.engine().bindings_for(redo),

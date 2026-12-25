@@ -1,11 +1,11 @@
-//! `orie`: command-line tools for orie characters.
+//! `phane`: command-line tools for phane characters.
 //!
-//! - `orie export <dir> <out.orie>`: compile a character directory into the
+//! - `phane export <dir> <out.phane>`: compile a character directory into the
 //!   runtime file, then read it back to prove it loads.
-//! - `orie make-sample <out-dir> <image.png>`: write the sample robot
+//! - `phane make-sample <out-dir> <image.png>`: write the sample robot
 //!   character (a grid mesh over one image, breathing, swaying when its host
 //!   window moves) as a character directory.
-//! - `orie make-face <out-dir>`: write a test character drawn from shapes that
+//! - `phane make-face <out-dir>`: write a test character drawn from shapes that
 //!   exercises inputs, transitions, blends and events.
 
 // The test face is one large `json!` tree.
@@ -33,17 +33,17 @@ fn main() -> Result<()> {
         ["make-sample", out, image] => make_sample(Path::new(out), Path::new(image)),
         ["make-face", out] => face::make_face(Path::new(out)),
         _ => bail!(
-            "usage: orie export <dir> <out.orie> | orie make-sample <out-dir> <image.png> | orie make-face <out-dir>"
+            "usage: phane export <dir> <out.phane> | phane make-sample <out-dir> <image.png> | phane make-face <out-dir>"
         ),
     }
 }
 
 fn export(dir: &Path, out: &Path) -> Result<()> {
     let document =
-        orie_format::dir::load(dir).with_context(|| format!("loading {}", dir.display()))?;
-    let bytes = orie_format::orie_file::write(&document)?;
+        phane_format::dir::load(dir).with_context(|| format!("loading {}", dir.display()))?;
+    let bytes = phane_format::phane_file::write(&document)?;
     let read_back =
-        orie_format::orie_file::read(&bytes).context("reading the written file back")?;
+        phane_format::phane_file::read(&bytes).context("reading the written file back")?;
     if read_back != document.without_editor_data() {
         bail!("the written file does not read back to the same character");
     }
@@ -115,11 +115,11 @@ fn make_sample(out: &Path, image: &Path) -> Result<()> {
 
     let canvas = (w + 64.0, h + 64.0);
     write_json(
-        &out.join("orie.json"),
+        &out.join("phane.json"),
         &json!({
-            "format": orie_format::dir::FORMAT,
+            "format": phane_format::dir::FORMAT,
             "name": "Robot",
-            "author": "Kenney (kenney.nl), rigged by orie make-sample",
+            "author": "Kenney (kenney.nl), rigged by phane make-sample",
             "license": "CC0-1.0",
             "rig": "rig.json",
             "files": ["animations/breath.json", "state-machines/main.json"],

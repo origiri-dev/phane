@@ -19,10 +19,10 @@ let
   src = ../..;
   commonArgs = {
     inherit src;
-    pname = "orie";
+    pname = "phane";
     version = "0.1.0";
 
-    cargoExtraArgs = "-p orie-editor";
+    cargoExtraArgs = "-p phane-editor";
 
     nativeBuildInputs = [
       pkg-config
@@ -50,8 +50,8 @@ craneLib.buildPackage (
     doCheck = false;
 
     meta = {
-      description = "Orie Scene Editor";
-      mainProgram = "orie-editor";
+      description = "Phane Scene Editor";
+      mainProgram = "phane-editor";
       license = lib.licenses.unfree;
     };
   }

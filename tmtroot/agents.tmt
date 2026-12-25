@@ -9,7 +9,7 @@
 
 $macro.generated_by(self::path)
 
-=[ Orie ]
+=[ Phane ]
 
 ==[ Core Philosophy & Principles ]
 
@@ -46,7 +46,7 @@ All Markdown files (`README.md`, `AGENTS.md`, `CLAUDE.md`) are generated build a
 ==[ Project overview ]
 
 Read `docs/2026-08-29-review.md` first (tech stack decisions: wgpu direct, QML+QPainter editor via `cxx-qt`, scene management design, Qt licensing).
-Workspace crates: `crates/format` (`orie-format`: character schema and files), `crates/runtime` (`orie-runtime`: animation, state machines, physics), `crates/shell-state` (`orie-shell-state`: pure Rust shell state and layout logic), `apps/editor-shell` (`orie-editor-shell`: Slint desktop UI shell), `apps/editor` (`orie-editor`: desktop application binary).
+Workspace crates: `crates/format` (`phane-format`: character schema and files), `crates/runtime` (`phane-runtime`: animation, state machines, physics), `crates/shell-state` (`phane-shell-state`: pure Rust shell state and layout logic), `apps/editor-shell` (`phane-editor-shell`: Slint desktop UI shell), `apps/editor` (`phane-editor`: desktop application binary).
 
 Read `CONTRIBUTING.md` for the contribution workflow, commit conventions, and verification steps.
 

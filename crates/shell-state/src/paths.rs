@@ -1,5 +1,5 @@
-//! Where Orie keeps its settings: the OS-standard config directory
-//! (`~/.config/orie` on Linux, `%APPDATA%\origiri\orie\config` on Windows).
+//! Where Phane keeps its settings: the OS-standard config directory
+//! (`~/.config/phane` on Linux, `%APPDATA%\origiri\phane\config` on Windows).
 
 use std::path::PathBuf;
 
@@ -13,7 +13,7 @@ pub struct AppPaths {
 impl AppPaths {
     /// The OS-standard directories, or `None` when the OS reports no home.
     pub fn resolve() -> Option<Self> {
-        let dirs = ProjectDirs::from("org", "origiri", "orie")?;
+        let dirs = ProjectDirs::from("org", "origiri", "phane")?;
         Some(Self {
             config_dir: dirs.config_dir().to_path_buf(),
         })

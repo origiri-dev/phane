@@ -3,9 +3,9 @@
   lang: en
 )
 
-=[ Orie character format ]
+=[ Phane character format ]
 
-This document records how an orie character is stored and what it is made of: the three forms the data takes, the runtime file layout, the schema, and the catalogue of component types with their properties.
+This document records how a phane character is stored and what it is made of: the three forms the data takes, the runtime file layout, the schema, and the catalogue of component types with their properties.
 It is the design record agreed in conversation; code that implements it must follow it, and a change to the format starts here.
 
 ==[ What a character is ]
@@ -14,24 +14,24 @@ A character is a raster illustration split into parts, deformed by bones and per
 All of these are needed at once: part hierarchy, physics sway, authored motion (expressions, blinking, breathing) and reactions (hover, click, look-at, inertia when the host window is dragged).
 
 The object model follows the common ground of 2D character runtimes (Rive, Spine, Live2D): a component graph updated in dependency order, keyed animations mixed with weights, state-machine inputs as the host-facing parameters, and pointer listeners on hit areas.
-Rive's runtime (MIT) was read as a reference, not as a template. Orie differs where Rive is weak for illustrated characters: it has physics, per-vertex offset keys, clip masks and an open, documented format.
+Rive's runtime (MIT) was read as a reference, not as a template. Phane differs where Rive is weak for illustrated characters: it has physics, per-vertex offset keys, clip masks and an open, documented format.
 
 ==[ Three forms ]
 
 @table[[ Form ][ Written by ][ Read by ][ Contents ]
 [ Directory, no extension ][ The editor            ][ The editor, version control ][ JSON structure, binary arrays, PNG textures, editor-only data, stable IDs ][  ][  ][  ]
-[ `.oriepack`             ][ Packing the directory ][ The editor                  ][ The directory as a zip, for sharing editable sources ][  ][  ][  ]
-[ `.orie` ][ Export from the editor or CLI, one way ][ The runtime only ][ A read-only binary built for loading ]]
+[ `.phanepack`             ][ Packing the directory ][ The editor                  ][ The directory as a zip, for sharing editable sources ][  ][  ][  ]
+[ `.phane` ][ Export from the editor or CLI, one way ][ The runtime only ][ A read-only binary built for loading ]]
 
-- The directory is the source of truth. `.oriepack` is the same tree in one file; packing and unpacking change nothing.
-- `.orie` is compiled, not packed: export drops editor-only data, replaces IDs with indices, bakes derived data (dependency order, inverse bind matrices, triangulation, draw order), validates every reference and range, and lays arrays out for direct GPU upload. The runtime therefore needs no JSON parser and no migration of old editing formats, only bounds checks.
-- Versioning is separate: the directory evolves with the editor, which migrates old directories; `.orie` carries its own version (below).
+- The directory is the source of truth. `.phanepack` is the same tree in one file; packing and unpacking change nothing.
+- `.phane` is compiled, not packed: export drops editor-only data, replaces IDs with indices, bakes derived data (dependency order, inverse bind matrices, triangulation, draw order), validates every reference and range, and lays arrays out for direct GPU upload. The runtime therefore needs no JSON parser and no migration of old editing formats, only bounds checks.
+- Versioning is separate: the directory evolves with the editor, which migrates old directories; `.phane` carries its own version (below).
 
 ==[ The directory form ]
 
 ```
 `` robot/
-`` ├─ orie.json              manifest: format version, name, author, license, host contract, file list
+`` ├─ phane.json              manifest: format version, name, author, license, host contract, file list
 `` ├─ rig.json               the component tree: parts, bones, meshes, constraints, physics, hit areas, inputs, events, textures
 `` ├─ animations/
 `` │   ├─ blink.json         one animation per file (key frames stay text)
@@ -51,10 +51,10 @@ Rive's runtime (MIT) was read as a reference, not as a template. Orie differs wh
 - **Saving is deterministic.** Field order is fixed by the schema and floats are written in their shortest round-trip form, so saving an unchanged character produces no diff.
 - **Unknown fields survive.** The editor keeps fields it does not know and writes them back unchanged.
 
-==[ The runtime file (.orie) ]
+==[ The runtime file (.phane) ]
 
 ```
-`` header      "ORIE", major (varuint), minor (varuint)
+`` header      "PHAN", major (varuint), minor (varuint)
 `` chunk table kind, offset, length per chunk; every chunk starts on a 64-byte boundary
 `` META        name, author, license, host contract (inputs and events with their types)
 `` STRC        the structure: table of contents, then the tagged object stream
@@ -87,11 +87,11 @@ There is one schema, and Rust types are its source. Each property declares:
 
 - a **property key**, stable forever and unique across all types;
 - its **value type**;
-- whether it is **runtime** (exported to `.orie`) or **editor-only** (kept in the directory, dropped on export);
+- whether it is **runtime** (exported to `.phane`) or **editor-only** (kept in the directory, dropped on export);
 - whether it is **animatable** (a Track may target it).
 
-From that one definition, code generation produces the JSON reader and writer of the directory form, the `.orie` exporter and reader, and a JSON Schema published as the format's specification.
-A reference is written as an ID in JSON and as an index in `.orie`; the schema type is the same.
+From that one definition, code generation produces the JSON reader and writer of the directory form, the `.phane` exporter and reader, and a JSON Schema published as the format's specification.
+A reference is written as an ID in JSON and as an index in `.phane`; the schema type is the same.
 
 **Key numbering.** Type keys start at 1 (0 terminates an object). A type with key `t` owns property keys `10t` to `10t+9`, so no two types can collide; keys 1 to 9 belong to the base `Component`. Retired keys are never reused.
 
@@ -104,7 +104,7 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 `Component` (abstract): every object has these.
 
 @table[[ Key ][ Property ][ Type ][ Export ][ Notes ]
-[ 1                       ][ id                    ][ string                      ][ editor ][ Stable ID; replaced by the stream index in `.orie` ][  ][  ]
+[ 1                       ][ id                    ][ string                      ][ editor ][ Stable ID; replaced by the stream index in `.phane` ][  ][  ]
 [ 2                       ][ name                  ][ string                      ][ runtime ][ Lets hosts and tools find inputs, events, hit areas, animations by name ][  ][  ]
 [ 3                       ][ parent                ][ ref Component               ][ runtime ][ Implicit in JSON nesting ][  ][  ]
 [ 4                       ][ hidden                ][ bool                        ][ editor ][ Hidden in the editor only ][  ][  ]
@@ -162,7 +162,7 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 - A `Shape` is a vector path. `verbs` are its steps (0 move, 1 line, 2 cubic, 3 close) and `points` what they use, in order: one point for a move or line, three for a cubic (two control points, then its end), none for a close.
 - A `Shape` has a sprite's `draw_order`, `blend_mode` and `vertex_offsets` (the same keys), one offset per point. Skins too have one entry per point. How the path is cut into triangles is up to the renderer and not part of the file.
 - `blend_mode` is normal, add, multiply, screen, overlay, darken, lighten, color_dodge, color_burn, hard_light, soft_light, difference, exclusion or subtract (W3C Compositing and Blending). Over a transparent background, a mode shows the sprite itself; a clip mask keeps shading inside the outline.
-- `byte_offset` is relative to the `.bin` file in the directory and to the BUFF chunk in `.orie`; export rewrites it.
+- `byte_offset` is relative to the `.bin` file in the directory and to the BUFF chunk in `.phane`; export rewrites it.
 - `vertex_offsets` is not stored on the sprite: it is the target of deform keys (below).
 - A `ClipMask` is a child of the sprite or shape it clips, and names another. Several masks clip to their union. Clipping (pupils to the white of the eye, for example) is required for illustrated characters.
 - A `Texture`'s pixels are the TEXR chunk with the same index; `encoding` tells the exporter how to build it.
@@ -188,7 +188,7 @@ A reference is written as an ID in JSON and as an index in `.orie`; the schema t
 
 ===[ Physics ]
 
-Orie's own; Rive has none.
+Phane's own; Rive has none.
 
 @table[[ Type key ][ Type ][ Key ][ Property ][ Type ][ Export ][ Animatable ]
 [ 12                      ][ SoftBody              ][ 120                         ][ pin_weights ][ accessor, f32 per vertex, 0 to 1 ][ runtime ][ no ]
@@ -314,14 +314,14 @@ Orie's own; Rive has none.
 ```
 
 Each stage works from what the stage before produced: physics shakes the shape that animation, constraints and skinning made, which is why `SoftBody` comes last and why both physics types take their rest pose from the frame, not from the file.
-Components keep dirty flags and the update runs in a dependency order sorted once at load (baked into `.orie`), visiting only what changed.
+Components keep dirty flags and the update runs in a dependency order sorted once at load (baked into `.phane`), visiting only what changed.
 
 ==[ Host API ]
 
 What a host (chlo, the editor's preview) does with a character, independent of how it is drawn:
 
 ```
-`` let file = orie::File::load(bytes)?;          // validates everything once
+`` let file = phane::File::load(bytes)?;          // validates everything once
 `` let mut character = file.instantiate()?;      // per-instance state; many instances share one file
 `` character.number("look_x")?.set(0.3);
 `` character.trigger("wave")?.fire();

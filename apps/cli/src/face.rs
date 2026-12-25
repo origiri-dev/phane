@@ -1,4 +1,4 @@
-//! `orie make-face`: a test character drawn from simple shapes, exercising
+//! `phane make-face`: a test character drawn from simple shapes, exercising
 //! the runtime: a looping breath, blinking at random intervals, a crossfade to
 //! a smile (a mouth blend shape) on a bool input, a jump on a trigger that
 //! reports a `landed` event, gaze blended in 2D by two number inputs, and a
@@ -109,11 +109,11 @@ pub fn make_face(out: &Path) -> Result<()> {
         .collect();
     files.push("state-machines/main.json".into());
     write_json(
-        &out.join("orie.json"),
+        &out.join("phane.json"),
         &json!({
-            "format": orie_format::dir::FORMAT,
+            "format": phane_format::dir::FORMAT,
             "name": "Face",
-            "author": "orie make-face",
+            "author": "phane make-face",
             "license": "CC0-1.0",
             "rig": "rig.json",
             "files": files,

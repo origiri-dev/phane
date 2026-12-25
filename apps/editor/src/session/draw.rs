@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use laminis_render::Path;
-use orie_format::{Color, FillRule, StrokeCap, StrokeJoin};
+use phane_format::{Color, FillRule, StrokeCap, StrokeJoin};
 
 use super::paths::{self, ContourPoints};
 use super::reshape::{nearest_anchor, shape_path};

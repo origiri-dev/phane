@@ -4,7 +4,7 @@
 //! in depth-first order (a parent always precedes its children), references as
 //! indices into that list, every bulk array in one byte buffer described by
 //! accessors, and textures already decoded. The directory loader builds it from
-//! JSON (resolving string IDs to indices); the `.orie` reader rebuilds it from a
+//! JSON (resolving string IDs to indices); the `.phane` reader rebuilds it from a
 //! file. [`Document::validate`] checks every reference and range, so code that
 //! holds a validated document can index without further checks.
 
@@ -127,7 +127,7 @@ impl Document {
         }
     }
 
-    /// The document as `.orie` carries it: every editor-only property reset to
+    /// The document as `.phane` carries it: every editor-only property reset to
     /// its default. Reading an exported file gives exactly this.
     pub fn without_editor_data(&self) -> Document {
         let mut document = self.clone();

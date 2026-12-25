@@ -1,9 +1,9 @@
-//! Pure-Rust editor session over [`orie_format::Project`].
+//! Pure-Rust editor session over [`phane_format::Project`].
 //!
 //! Owns the editable character tree, undo/redo history (with continuous-edit
 //! coalescing), selection by [`NodePath`], rig/mesh/physics/bone/skin
-//! authoring operations, file persistence, `.orie` export, and in-memory
-//! compilation into an [`orie_runtime::File`].
+//! authoring operations, file persistence, `.phane` export, and in-memory
+//! compilation into an [`phane_runtime::File`].
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -12,15 +12,15 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use glam::{Affine2, Vec2};
-use orie_format::{
+use phane_format::{
     AccessorData, AnimationState, Blend1D, Blend2D, BlendMode, BlendPoint1D, BlendPoint2D, Bone,
     BoneDynamics, ClipMask, Condition, ConditionOp, DecodedImages, DirectEntry, DrawProps, EmitEvent, FireTrigger,
     FollowWhen, HitArea, HitShape, Kind, Layer, LayerBlend, LoopMode, Node,
     NodeProps, PointerEvent, PointerFollow, Project, ProjectNode, SetInput, Shape, Skin, SkinBone,
-    SoftBody, Sprite, Texture, Transition, dir, orie_file,
+    SoftBody, Sprite, Texture, Transition, dir, phane_file,
 };
-use orie_runtime::File;
-use orie_shell_state::Settings;
+use phane_runtime::File;
+use phane_shell_state::Settings;
 
 use crate::interactions::{self, RefPool};
 use crate::timeline::{self, Curves};
@@ -446,7 +446,7 @@ impl EditorSession {
             }
         }
         let sample = Path::new("assets/characters/face");
-        if sample.join("orie.json").is_file()
+        if sample.join("phane.json").is_file()
             && let Ok(session) = Self::open(sample)
         {
             return session;
@@ -531,7 +531,7 @@ impl EditorSession {
             &self.project.meta.name
         };
         let star = if self.dirty { " *" } else { "" };
-        format!("{name}{star} — Orie Editor")
+        format!("{name}{star} — Phane Editor")
     }
 
     pub fn canvas_size(&self) -> Vec2 {
@@ -659,12 +659,12 @@ impl EditorSession {
         Ok(())
     }
 
-    pub fn export_orie(&mut self, out_path: &Path) -> Result<usize> {
+    pub fn export_phane(&mut self, out_path: &Path) -> Result<usize> {
         let document = self
             .project
             .to_document()
             .context("validating character before export")?;
-        let bytes = orie_file::write(&document).context("encoding .orie binary")?;
+        let bytes = phane_file::write(&document).context("encoding .phane binary")?;
         std::fs::write(out_path, &bytes)
             .with_context(|| format!("writing {}", out_path.display()))?;
         let len = bytes.len();
@@ -673,7 +673,7 @@ impl EditorSession {
             out_path
                 .file_name()
                 .and_then(|s| s.to_str())
-                .unwrap_or("character.orie"),
+                .unwrap_or("character.phane"),
             len as f64 / 1024.0
         ));
         Ok(len)
@@ -3076,8 +3076,8 @@ fn shape_contains(shape: &Shape, path: &laminis_render::Path, at: Vec2, pixel: f
         })
     };
     let rule = match shape.fill_rule {
-        orie_format::FillRule::NonZero => FillRule::NonZero,
-        orie_format::FillRule::EvenOdd => FillRule::EvenOdd,
+        phane_format::FillRule::NonZero => FillRule::NonZero,
+        phane_format::FillRule::EvenOdd => FillRule::EvenOdd,
     };
     // A thin or invisible outline can be taken hold of as well.
     let line = Stroke::round(shape.stroke_width.max(8.0 * pixel));
@@ -3485,15 +3485,15 @@ mod tests {
         assert!(session.redo());
         assert!((session.selected_inspector().unwrap().transform.unwrap().x - 12.0).abs() < 1e-4);
 
-        let tmp = std::env::temp_dir().join("orie-editor-session-face");
+        let tmp = std::env::temp_dir().join("phane-editor-session-face");
         let _ = std::fs::remove_dir_all(&tmp);
         session.save_as(&tmp).unwrap();
         assert!(!session.dirty());
 
-        let orie_out = tmp.join("face.orie");
-        let bytes = session.export_orie(&orie_out).unwrap();
+        let phane_out = tmp.join("face.phane");
+        let bytes = session.export_phane(&phane_out).unwrap();
         assert!(bytes > 1024);
-        assert!(orie_runtime::File::load(&std::fs::read(&orie_out).unwrap()).is_ok());
+        assert!(phane_runtime::File::load(&std::fs::read(&phane_out).unwrap()).is_ok());
     }
 
     #[test]
@@ -3684,16 +3684,16 @@ mod tests {
         session.select_path(listener_path);
         assert!(session.run_authoring_action("add_emit_event"));
 
-        // 7. Save, reload, export `.orie`, and exercise in `orie-runtime`.
-        let tmp = std::env::temp_dir().join("orie-editor-e2e-scratch");
+        // 7. Save, reload, export `.phane`, and exercise in `phane-runtime`.
+        let tmp = std::env::temp_dir().join("phane-editor-e2e-scratch");
         let _ = std::fs::remove_dir_all(&tmp);
         session.save_as(&tmp).unwrap();
         let mut reloaded = EditorSession::open(&tmp).unwrap();
-        let orie_path = tmp.join("scratch.orie");
-        let len = reloaded.export_orie(&orie_path).unwrap();
+        let phane_path = tmp.join("scratch.phane");
+        let len = reloaded.export_phane(&phane_path).unwrap();
         assert!(len > 512);
 
-        let file = orie_runtime::File::load(&std::fs::read(&orie_path).unwrap()).unwrap();
+        let file = phane_runtime::File::load(&std::fs::read(&phane_path).unwrap()).unwrap();
         let mut ch = file.instantiate();
         ch.advance(1.0 / 60.0);
 

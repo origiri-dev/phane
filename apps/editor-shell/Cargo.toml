@@ -1,13 +1,13 @@
 [package]
-name = "orie-editor-shell"
-description = "Slint UI shell for Orie editor"
+name = "phane-editor-shell"
+description = "Slint UI shell for Phane editor"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 build = "build.rs"
 
 [dependencies]
-orie-shell-state = { workspace = true }
+phane-shell-state = { workspace = true }
 # ---
 origiri = { workspace = true }
 origiri-appearance = { workspace = true }

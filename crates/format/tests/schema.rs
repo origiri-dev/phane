@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use orie_format::schema::REGISTRY;
-use orie_format::{FormatError, Kind, dir};
+use phane_format::schema::REGISTRY;
+use phane_format::{FormatError, Kind, dir};
 
 #[test]
 fn registry_is_consistent() {
@@ -31,7 +31,7 @@ fn registry_is_consistent() {
     }
 }
 
-fn load_with(rig_extra: (&str, &str)) -> Result<orie_format::Document, FormatError> {
+fn load_with(rig_extra: (&str, &str)) -> Result<phane_format::Document, FormatError> {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters/robot");
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("schema-{}", rig_extra.0));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -80,11 +80,11 @@ fn unknown_type_is_an_error() {
 
 #[test]
 fn a_key_without_an_id_is_refused_by_both_loaders() {
-    let root = std::env::temp_dir().join(format!("orie-key-id-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("phane-key-id-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let write = |name: &str, json: &str| std::fs::write(root.join(name), json).unwrap();
     write(
-        "orie.json",
+        "phane.json",
         r#"{ "format": 2, "name": "t", "rig": "rig.json", "files": ["a.json"] }"#,
     );
     write(
@@ -99,12 +99,12 @@ fn a_key_without_an_id_is_refused_by_both_loaders() {
     };
     write("a.json", &animation(""));
     for error in [
-        orie_format::dir::load(&root).unwrap_err(),
-        orie_format::dir::load_project(&root).unwrap_err(),
+        phane_format::dir::load(&root).unwrap_err(),
+        phane_format::dir::load_project(&root).unwrap_err(),
     ] {
         assert!(error.to_string().contains("a KeyFloat needs an `id`"), "{error}");
     }
     write("a.json", &animation(r#", "id": "k""#));
-    assert!(orie_format::dir::load(&root).is_ok());
+    assert!(phane_format::dir::load(&root).is_ok());
     std::fs::remove_dir_all(&root).unwrap();
 }

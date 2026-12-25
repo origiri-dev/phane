@@ -70,7 +70,7 @@ impl EditorSession {
         &mut self.keyframing.editor
     }
 
-    fn active_animation(&self) -> Option<(&ProjectNode, &orie_format::Animation)> {
+    fn active_animation(&self) -> Option<(&ProjectNode, &phane_format::Animation)> {
         let root = &self.project.files.get(self.keyframing.file?)?.root;
         match &root.kind {
             Kind::Animation(animation) => Some((root, animation)),
@@ -178,7 +178,7 @@ impl EditorSession {
         let Some((_, old)) = self.active_animation() else {
             return false;
         };
-        let new = orie_format::Animation {
+        let new = phane_format::Animation {
             duration: duration.clamp(0.0, 300.0),
             loop_mode,
             fps: fps.clamp(1.0, 240.0),
@@ -242,7 +242,7 @@ impl EditorSession {
         let (duration, loop_mode) = (animation.duration, animation.loop_mode);
         let played = played + dt;
         let k = &mut self.keyframing;
-        k.playhead = orie_runtime::curve::position(played, duration, loop_mode);
+        k.playhead = phane_runtime::curve::position(played, duration, loop_mode);
         let ended = duration <= 0.0 || (loop_mode == LoopMode::Once && played >= duration);
         k.played = (!ended).then_some(played);
         k.editor.set_playhead(Some(k.playhead.into()));

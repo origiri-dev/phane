@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use orie_format::{Kind, ProjectNode};
+use phane_format::{Kind, ProjectNode};
 
 use super::{EditorSession, NodePath, decompose_affine2, display_label, node_props_mut, walk_node, walk_node_mut};
 

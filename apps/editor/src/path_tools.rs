@@ -108,7 +108,7 @@ pub fn release(session: &mut EditorSession, gesture: Gesture) {
 
 #[cfg(test)]
 mod tests {
-    use orie_format::{AccessorData, Kind, Project, ProjectNode, Shape, Skin, SkinBone};
+    use phane_format::{AccessorData, Kind, Project, ProjectNode, Shape, Skin, SkinBone};
 
     use super::*;
     use crate::session::{Element, ShapeStyle};
@@ -350,7 +350,7 @@ mod tests {
         let id = hand.shapes()[0].id.clone();
         let mut project: Project = hand.session.project().clone();
         for bone in ["left", "right"] {
-            let kind = Kind::Bone(orie_format::Bone::default());
+            let kind = Kind::Bone(phane_format::Bone::default());
             project.rig.children.push(ProjectNode::new(bone, bone, kind));
         }
         let mut skin = ProjectNode::new("", "", Kind::Skin(Skin::default()));
@@ -364,7 +364,7 @@ mod tests {
             skin.children.push(of);
         }
         project.find_mut(&id).unwrap().children.push(skin);
-        let root = std::env::temp_dir().join(format!("orie-path-tools-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("phane-path-tools-{}", std::process::id()));
         project.save(&root).unwrap();
         let mut hand = Hand::new(EditorSession::open(&root).unwrap());
         std::fs::remove_dir_all(&root).unwrap();
@@ -473,19 +473,19 @@ mod tests {
         let tip = &first.children[0];
         let (tip, rotation) = (tip.id.clone(), tip.kind.node().unwrap().rotation);
         // Turned by an animation: the setup pose is what it is bound in.
-        let mut turn = ProjectNode::new("turn", "", Kind::Track(orie_format::Track::default()));
-        turn.set_ref(orie_format::Track::KEY_TARGET, &tip);
-        turn.set_property_name(orie_format::Track::KEY_PROPERTY, "rotation");
+        let mut turn = ProjectNode::new("turn", "", Kind::Track(phane_format::Track::default()));
+        turn.set_ref(phane_format::Track::KEY_TARGET, &tip);
+        turn.set_property_name(phane_format::Track::KEY_PROPERTY, "rotation");
         turn.children.push(ProjectNode::new(
             "turn-0",
             "",
-            Kind::KeyFloat(orie_format::KeyFloat {
+            Kind::KeyFloat(phane_format::KeyFloat {
                 value: rotation + 1.0,
                 ..Default::default()
             }),
         ));
         project.files[0].root.children.push(turn);
-        let bent = orie_runtime::File::from_document(project.to_document().unwrap()).unwrap();
+        let bent = phane_runtime::File::from_document(project.to_document().unwrap()).unwrap();
         let mut bent = bent.instantiate();
         bent.evaluate_animation(0, 0.0);
         let bent = bent.positions(0);
@@ -507,7 +507,7 @@ mod tests {
         hand.drag(&[[180.0, 100.0], [260.0, 180.0]]);
         assert!(hand.session.add_clip_mask_to_selected().is_some());
         let mask = &hand.shapes()[1].children[0];
-        assert_eq!(mask.get_ref(orie_format::ClipMask::KEY_SOURCE), Some(first.as_str()));
+        assert_eq!(mask.get_ref(phane_format::ClipMask::KEY_SOURCE), Some(first.as_str()));
         let file = hand.session.compile_runtime().unwrap();
         assert!(file.sprites()[1].clip.is_some());
     }

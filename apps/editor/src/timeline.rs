@@ -3,17 +3,17 @@
 //!
 //! The project's nodes are the only copy of the keys. [`groups`] shows an
 //! animation to the key frame editor, [`apply_edit`] writes an edit back.
-//! Values between keys come from `orie_runtime::curve`, the evaluator the
+//! Values between keys come from `phane_runtime::curve`, the evaluator the
 //! character plays with, so a pose is the same while editing and playing.
 
 use std::collections::HashMap;
 
 use glam::Vec2;
-use orie_format::{
+use phane_format::{
     AccessorData, Animation, EventTrack, HandleMode, Interpolation, KeyDeform, KeyEvent, KeyFloat,
     KeyFrame, Kind, LoopMode, NodeProps, Project, ProjectNode, SplitFile, Shape, Sprite, Track,
 };
-use orie_runtime::curve::{DeformCurve, FloatCurve};
+use phane_runtime::curve::{DeformCurve, FloatCurve};
 use origiri_keyframes as keyframes;
 
 /// The property a deform track animates.

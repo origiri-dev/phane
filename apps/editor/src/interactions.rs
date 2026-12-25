@@ -7,7 +7,7 @@
 //! IDs by hand and references stay valid by construction.
 
 use glam::Vec2;
-use orie_format::{
+use phane_format::{
     AccessorData, AnimationState, Blend1D, Blend2D, BlendPoint1D, BlendPoint2D, Condition,
     ConditionOp, DirectBlend, DirectEntry, EmitEvent, Event, FireTrigger, FollowWhen, HitArea,
     HitShape, InputBool, InputNumber, InputTrigger, Kind, Layer, Listener, PointerEvent,

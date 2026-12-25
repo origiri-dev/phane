@@ -1,11 +1,11 @@
-//! What the user chose for Orie as a whole, kept in `settings.json`.
+//! What the user chose for Phane as a whole, kept in `settings.json`.
 
 use std::path::Path;
 
 use origiri_settings::ThemeChoice;
 use serde::{Deserialize, Serialize};
 
-/// Orie's settings. What a file leaves out is the default, and so is every
+/// Phane's settings. What a file leaves out is the default, and so is every
 /// number out of its range.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn settings_survive_a_file_and_a_broken_one_means_the_defaults() {
-        let path = std::env::temp_dir().join(format!("orie-settings-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("phane-settings-{}.json", std::process::id()));
         let mut settings = Settings::default();
         settings.theme.dark = "catppuccin/mocha".into();
         settings.canvas = [1024, 2048];

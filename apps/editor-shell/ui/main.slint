@@ -74,7 +74,7 @@ export {
 }
 
 export component MainWindow inherits Window {
-    in property <string> window-title: "Orie Editor";
+    in property <string> window-title: "Phane Editor";
     title: root.detached ? root.pane-status.title : root.window-title;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -292,7 +292,7 @@ export component MainWindow inherits Window {
     callback open-project();
     callback save-project();
     callback save-project-as();
-    callback export-orie();
+    callback export-phane();
     callback undo();
     callback redo();
     callback select-mode(string);
@@ -500,7 +500,7 @@ export component MainWindow inherits Window {
                             alignment: start;
 
                             Text {
-                                text: "Orie";
+                                text: "Phane";
                                 font-size: Tokens.font-size-large;
                                 font-weight: 800;
                                 color: Tokens.accent;

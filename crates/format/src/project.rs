@@ -2,10 +2,10 @@
 //! save back to the directory form deterministically.
 //!
 //! While [`Document`] is the flattened, index-based form used by the runtime
-//! and `.orie` files, [`Project`] keeps everything the editor needs:
+//! and `.phane` files, [`Project`] keeps everything the editor needs:
 //!
 //! - Stable string IDs on components (renaming or reordering never breaks references).
-//! - The file split defined by `orie.json` (`rig.json` plus per-animation and
+//! - The file split defined by `phane.json` (`rig.json` plus per-animation and
 //!   per-state-machine files under `files`).
 //! - Editor-only component flags (`hidden`, `locked`) and fields (`Animation.fps`,
 //!   `Texture.source`).
@@ -301,7 +301,7 @@ impl ProjectNode {
     }
 }
 
-/// One split JSON file listed in `orie.json`'s `files` array (an animation or
+/// One split JSON file listed in `phane.json`'s `files` array (an animation or
 /// state machine tree mounted as a child of the root `Character`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SplitFile {
@@ -319,7 +319,7 @@ pub struct Project {
     pub rig: ProjectNode,
     /// Split component trees (`animations/*.json`, `state-machines/*.json`, ...).
     pub files: Vec<SplitFile>,
-    /// Unknown top-level fields on `orie.json`, preserved verbatim on save.
+    /// Unknown top-level fields on `phane.json`, preserved verbatim on save.
     pub manifest_extra: BTreeMap<String, Json>,
     /// Raw texture image bytes keyed by relative path (for example `"textures/robot.png"`).
     /// Shared, so that copies of a project (undo steps) do not copy them.
@@ -388,14 +388,14 @@ impl Project {
     /// Loads a character directory into an editable [`Project`], preserving
     /// stable IDs, file splits, editor-only fields, and unknown JSON fields.
     pub fn load(root: &Path) -> Result<Self, FormatError> {
-        let manifest_json = read_json(&root.join("orie.json"))?;
+        let manifest_json = read_json(&root.join("phane.json"))?;
         let manifest = manifest_json
             .as_object()
-            .ok_or_else(|| FormatError::Directory("orie.json: expected an object".into()))?;
+            .ok_or_else(|| FormatError::Directory("phane.json: expected an object".into()))?;
         let format = manifest
             .get("format")
             .and_then(Json::as_u64)
-            .ok_or_else(|| FormatError::Directory("orie.json: missing `format`".into()))?;
+            .ok_or_else(|| FormatError::Directory("phane.json: missing `format`".into()))?;
         if format != u64::from(dir::FORMAT) {
             return Err(FormatError::Directory(format!(
                 "unsupported directory format {format}"
@@ -403,7 +403,7 @@ impl Project {
         }
         let name = manifest
             .get("name")
-            .ok_or_else(|| FormatError::Directory("orie.json: missing `name`".into()))
+            .ok_or_else(|| FormatError::Directory("phane.json: missing `name`".into()))
             .and_then(String::from_json)?;
         let author = match manifest.get("author") {
             Some(v) => String::from_json(v)?,
@@ -415,12 +415,12 @@ impl Project {
         };
         let rig_path = manifest
             .get("rig")
-            .ok_or_else(|| FormatError::Directory("orie.json: missing `rig`".into()))
+            .ok_or_else(|| FormatError::Directory("phane.json: missing `rig`".into()))
             .and_then(String::from_json)?;
         let file_paths = match manifest.get("files") {
             Some(v) => v
                 .as_array()
-                .ok_or_else(|| FormatError::Directory("orie.json: `files` must be a list".into()))?
+                .ok_or_else(|| FormatError::Directory("phane.json: `files` must be a list".into()))?
                 .iter()
                 .map(String::from_json)
                 .collect::<Result<Vec<_>, _>>()?,
@@ -496,9 +496,9 @@ impl Project {
             write_file_bytes(&join_safe(root, rel_path)?, bytes)?;
         }
 
-        // Write `orie.json`.
+        // Write `phane.json`.
         let manifest_text = format_manifest(self)?;
-        write_file_bytes(&root.join("orie.json"), manifest_text.as_bytes())?;
+        write_file_bytes(&root.join("phane.json"), manifest_text.as_bytes())?;
 
         // Write rig and split JSON files.
         let mut cursor = 0usize;
@@ -514,7 +514,7 @@ impl Project {
     }
 
     /// Compiles this editable project directly into a validated runtime
-    /// [`Document`] without touching disk (for editor preview and `.orie` export).
+    /// [`Document`] without touching disk (for editor preview and `.phane` export).
     pub fn to_document(&self) -> Result<Document, FormatError> {
         self.to_document_with(&mut DecodedImages::default())
     }

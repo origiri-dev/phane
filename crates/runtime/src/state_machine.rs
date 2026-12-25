@@ -16,7 +16,7 @@
 //! cleared.
 
 use glam::Vec2;
-use orie_format::{ConditionOp, Document, Kind, LayerBlend, ObjectIndex};
+use phane_format::{ConditionOp, Document, Kind, LayerBlend, ObjectIndex};
 
 /// An input of the host contract.
 #[derive(Debug, Clone, Copy, PartialEq)]

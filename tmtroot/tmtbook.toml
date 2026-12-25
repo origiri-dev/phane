@@ -1,8 +1,8 @@
 [book]
-title = "Orie docs"
+title = "Phane docs"
 lang = "en"
 dest = "dist"
 
 [build]
-base = "/orie"
+base = "/phane"
 kinds = ["*", "!config", "!index"]

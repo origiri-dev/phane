@@ -1,15 +1,15 @@
 //! Editable project model tests: load, edit, deterministic save, unknown field
-//! survival, in-memory compilation to `Document`, and `.orie` export.
+//! survival, in-memory compilation to `Document`, and `.phane` export.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use glam::Vec2;
 use image::{ImageBuffer, Rgba};
-use orie_format::{
+use phane_format::{
     AccessorData, Animation, AnimationState, FormatError, KeyFloat, KeyFrame, Kind, Layer,
     LoopMode, Node, NodeProps, Project, ProjectNode, SoftBody, SplitFile, Sprite, StateMachine,
-    Texture, Track, dir, orie_file,
+    Texture, Track, dir, phane_file,
 };
 use serde_json::json;
 
@@ -62,7 +62,7 @@ fn assert_sample_round_trips(sample_name: &str) {
         "{sample_name}: re-saving an unchanged project must be byte-for-byte identical"
     );
 
-    // The saved directory must also pass the strict directory loader and `.orie` export.
+    // The saved directory must also pass the strict directory loader and `.phane` export.
     let doc_from_disk = dir::load(&saved_a).expect("saved directory passes strict dir::load");
     let doc_from_mem = project
         .to_document()
@@ -71,8 +71,8 @@ fn assert_sample_round_trips(sample_name: &str) {
     assert_eq!(doc_from_mem.textures, doc_from_disk.textures);
     assert_eq!(doc_from_mem.objects.len(), doc_from_disk.objects.len());
 
-    let orie_bytes = orie_file::write(&doc_from_mem).expect(".orie export succeeds");
-    let read_back = orie_file::read(&orie_bytes).expect(".orie reads back");
+    let phane_bytes = phane_file::write(&doc_from_mem).expect(".phane export succeeds");
+    let read_back = phane_file::read(&phane_bytes).expect(".phane reads back");
     assert_eq!(read_back, doc_from_mem.without_editor_data());
 }
 
@@ -126,7 +126,7 @@ fn unknown_fields_and_unknown_types_survive_save() {
     let mut project = Project::load(&source).unwrap();
     project
         .manifest_extra
-        .insert("generator".into(), json!("future-orie 2.0"));
+        .insert("generator".into(), json!("future-phane 2.0"));
     let root = project.find_mut("root").expect("root exists");
     root.extra.insert("editor_color".into(), json!("#ff8800"));
 
@@ -142,7 +142,7 @@ fn unknown_fields_and_unknown_types_survive_save() {
 
     // Compiling to a runtime Document skips unknown types/fields cleanly.
     let doc = reloaded.to_document().expect("to_document ignores unknown subtree");
-    assert!(orie_file::write(&doc).is_ok());
+    assert!(phane_file::write(&doc).is_ok());
 }
 
 #[test]
@@ -171,11 +171,11 @@ fn editor_only_fields_round_trip_and_pass_strict_load() {
     };
     assert_eq!(reloaded_anim.fps, 24.0);
 
-    // Strict runtime loader accepts hidden, locked, and fps, and .orie export strips them.
+    // Strict runtime loader accepts hidden, locked, and fps, and .phane export strips them.
     let doc = dir::load(&out).expect("dir::load accepts editor-only fields");
-    let bytes = orie_file::write(&doc).unwrap();
-    let from_orie = orie_file::read(&bytes).unwrap();
-    let anim_in_orie = from_orie
+    let bytes = phane_file::write(&doc).unwrap();
+    let from_phane = phane_file::read(&bytes).unwrap();
+    let anim_in_phane = from_phane
         .objects
         .iter()
         .find_map(|o| match &o.kind {
@@ -183,7 +183,7 @@ fn editor_only_fields_round_trip_and_pass_strict_load() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(anim_in_orie.fps, Animation::default().fps);
+    assert_eq!(anim_in_phane.fps, Animation::default().fps);
 }
 
 #[test]
@@ -317,12 +317,12 @@ fn build_character_from_scratch_save_and_export() {
         root: sm,
     });
 
-    // Save -> reload -> strict dir::load -> .orie round-trip.
+    // Save -> reload -> strict dir::load -> .phane round-trip.
     project.save(&out).unwrap();
     assert_eq!(Project::load(&out).unwrap(), project);
     let doc = dir::load(&out).unwrap();
-    let bytes = orie_file::write(&doc).unwrap();
-    assert_eq!(orie_file::read(&bytes).unwrap(), doc.without_editor_data());
+    let bytes = phane_file::write(&doc).unwrap();
+    assert_eq!(phane_file::read(&bytes).unwrap(), doc.without_editor_data());
 }
 
 #[test]

@@ -8,7 +8,7 @@
 //! to a node into two number inputs, smoothed, so gaze can follow the mouse.
 
 use glam::{Affine2, Vec2};
-use orie_format::{FollowWhen, HitShape, PointerEvent};
+use phane_format::{FollowWhen, HitShape, PointerEvent};
 
 #[derive(Debug)]
 pub(crate) enum Shape {

@@ -1,44 +1,44 @@
-//! The sample robot directory loads, and survives `.orie` export and read back.
+//! The sample robot directory loads, and survives `.phane` export and read back.
 
 use std::path::Path;
 
-use orie_format::{FormatError, Kind, dir, orie_file};
+use phane_format::{FormatError, Kind, dir, phane_file};
 
-fn sample() -> orie_format::Document {
+fn sample() -> phane_format::Document {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters/robot");
     dir::load(&root).expect("the sample loads")
 }
 
 #[test]
-fn sample_round_trips_through_orie() {
+fn sample_round_trips_through_phane() {
     let document = sample();
     assert!(matches!(document.objects[0].kind, Kind::Character(_)));
     assert_eq!(document.textures.len(), 1);
-    let bytes = orie_file::write(&document).unwrap();
+    let bytes = phane_file::write(&document).unwrap();
     assert_eq!(
-        orie_file::read(&bytes).unwrap(),
+        phane_file::read(&bytes).unwrap(),
         document.without_editor_data()
     );
 }
 
 #[test]
 fn rejects_another_major_version() {
-    let mut bytes = orie_file::write(&sample()).unwrap();
-    bytes[4..6].copy_from_slice(&(orie_file::MAJOR + 1).to_le_bytes());
+    let mut bytes = phane_file::write(&sample()).unwrap();
+    bytes[4..6].copy_from_slice(&(phane_file::MAJOR + 1).to_le_bytes());
     assert_eq!(
-        orie_file::read(&bytes),
+        phane_file::read(&bytes),
         Err(FormatError::UnsupportedVersion {
-            major: orie_file::MAJOR + 1
+            major: phane_file::MAJOR + 1
         })
     );
 }
 
 #[test]
 fn rejects_truncation_anywhere() {
-    let bytes = orie_file::write(&sample()).unwrap();
+    let bytes = phane_file::write(&sample()).unwrap();
     for len in (0..bytes.len()).step_by(97) {
         assert!(
-            orie_file::read(&bytes[..len]).is_err(),
+            phane_file::read(&bytes[..len]).is_err(),
             "truncated at {len}"
         );
     }

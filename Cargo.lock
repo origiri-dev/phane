@@ -3679,132 +3679,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "orie-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "image",
- "orie-format",
- "serde_json",
-]
-
-[[package]]
-name = "orie-editor"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "glam",
- "image",
- "laminis-render",
- "laminis-render-wgpu",
- "mimalloc",
- "orie-editor-shell",
- "orie-format",
- "orie-runtime",
- "orie-shell-state",
- "origiri-appearance",
- "origiri-keyboard",
- "origiri-keyframes",
- "origiri-panes",
- "origiri-settings",
- "origiri-shortcuts",
- "origiri-theme",
- "origiri-timeline",
- "origiri-viewport",
- "origiri-workspace",
- "rfd",
- "slint",
- "wgpu",
-]
-
-[[package]]
-name = "orie-editor-shell"
-version = "0.1.0"
-dependencies = [
- "orie-shell-state",
- "origiri",
- "origiri-appearance",
- "origiri-build",
- "origiri-hyohon",
- "origiri-hyohon-lint",
- "origiri-icons",
- "origiri-keyboard",
- "origiri-keyframes",
- "origiri-panes",
- "origiri-settings",
- "origiri-shortcuts-view",
- "origiri-theme",
- "origiri-workspace",
- "slint",
- "slint-build",
-]
-
-[[package]]
-name = "orie-format"
-version = "0.1.0"
-dependencies = [
- "glam",
- "image",
- "laminis-color",
- "laminis-render",
- "orie-schema-derive",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "zstd",
-]
-
-[[package]]
-name = "orie-runtime"
-version = "0.1.0"
-dependencies = [
- "glam",
- "image",
- "laminis-render",
- "orie-format",
-]
-
-[[package]]
-name = "orie-schema-derive"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "orie-shell-state"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "directories",
- "origiri-panes",
- "origiri-settings",
- "origiri-shortcuts",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "orie-viewer"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "glam",
- "laminis-render",
- "laminis-render-wgpu",
- "orie-format",
- "orie-runtime",
- "origiri-appearance",
- "origiri-build",
- "origiri-theme",
- "origiri-viewport",
- "slint",
- "slint-build",
-]
-
-[[package]]
 name = "origiri"
 version = "0.1.0"
 source = "git+https://github.com/origiri-dev/origiri-frameworks.git#1edde23fda5d7c5939e29ee1cbedf4195cb8ad03"
@@ -4088,6 +3962,132 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "phane-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "phane-format",
+ "serde_json",
+]
+
+[[package]]
+name = "phane-editor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam",
+ "image",
+ "laminis-render",
+ "laminis-render-wgpu",
+ "mimalloc",
+ "origiri-appearance",
+ "origiri-keyboard",
+ "origiri-keyframes",
+ "origiri-panes",
+ "origiri-settings",
+ "origiri-shortcuts",
+ "origiri-theme",
+ "origiri-timeline",
+ "origiri-viewport",
+ "origiri-workspace",
+ "phane-editor-shell",
+ "phane-format",
+ "phane-runtime",
+ "phane-shell-state",
+ "rfd",
+ "slint",
+ "wgpu",
+]
+
+[[package]]
+name = "phane-editor-shell"
+version = "0.1.0"
+dependencies = [
+ "origiri",
+ "origiri-appearance",
+ "origiri-build",
+ "origiri-hyohon",
+ "origiri-hyohon-lint",
+ "origiri-icons",
+ "origiri-keyboard",
+ "origiri-keyframes",
+ "origiri-panes",
+ "origiri-settings",
+ "origiri-shortcuts-view",
+ "origiri-theme",
+ "origiri-workspace",
+ "phane-shell-state",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "phane-format"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "image",
+ "laminis-color",
+ "laminis-render",
+ "phane-schema-derive",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zstd",
+]
+
+[[package]]
+name = "phane-runtime"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "image",
+ "laminis-render",
+ "phane-format",
+]
+
+[[package]]
+name = "phane-schema-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "phane-shell-state"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "directories",
+ "origiri-panes",
+ "origiri-settings",
+ "origiri-shortcuts",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "phane-viewer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam",
+ "laminis-render",
+ "laminis-render-wgpu",
+ "origiri-appearance",
+ "origiri-build",
+ "origiri-theme",
+ "origiri-viewport",
+ "phane-format",
+ "phane-runtime",
+ "slint",
+ "slint-build",
+]
 
 [[package]]
 name = "pico-args"

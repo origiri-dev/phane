@@ -1,6 +1,6 @@
-//! `orie-runtime`: plays orie characters.
+//! `phane-runtime`: plays phane characters.
 //!
-//! A [`File`] is a loaded, validated `.orie`, preprocessed once and shared by
+//! A [`File`] is a loaded, validated `.phane`, preprocessed once and shared by
 //! every [`Character`] instantiated from it. A character advances in time
 //! (state-machine layers mix their animations into node properties, nodes are
 //! transformed down the hierarchy, sprite meshes follow, soft bodies are
@@ -27,8 +27,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{Affine2, Vec2};
 use laminis_render::{self as render, Image, Item, Mesh, Paint, Style};
-use orie_format::schema::Schema;
-use orie_format::{
+use phane_format::schema::Schema;
+use phane_format::{
     BlendMode, BlendSpace, Document, FollowWhen, FormatError, Kind, LayerBlend, NodeProps, ObjectIndex,
     PointerEvent,
 };
@@ -42,12 +42,12 @@ use state_machine::{InputDef, LayerDef, LayerState};
 
 pub use state_machine::InputKind;
 
-pub use orie_format;
+pub use phane_format;
 
 /// A loaded character file, shared by its instances.
 #[derive(Debug)]
 pub struct File {
-    meta: orie_format::Meta,
+    meta: phane_format::Meta,
     canvas: Vec2,
     origin: Vec2,
     blend_space: BlendSpace,
@@ -143,13 +143,13 @@ impl std::fmt::Display for InputError {
 impl std::error::Error for InputError {}
 
 impl File {
-    /// Reads and validates a `.orie` file.
+    /// Reads and validates a `.phane` file.
     pub fn load(bytes: &[u8]) -> Result<Arc<Self>, FormatError> {
-        Self::from_document(orie_format::orie_file::read(bytes)?)
+        Self::from_document(phane_format::phane_file::read(bytes)?)
     }
 
     /// Prepares a document (the editor's path, which loads the directory form
-    /// without going through `.orie`). Validates it first.
+    /// without going through `.phane`). Validates it first.
     pub fn from_document(document: Document) -> Result<Arc<Self>, FormatError> {
         document.validate()?;
         let Kind::Character(character) = &document.objects[0].kind else {
@@ -396,7 +396,7 @@ impl File {
                 .parent
                 .and_then(|p| animation_slot[p as usize])
                 .expect("validate() guarantees a track sits in an animation");
-            if track.property == orie_format::keys::prop::VERTEX_OFFSETS {
+            if track.property == phane_format::keys::prop::VERTEX_OFFSETS {
                 let keys = document
                     .objects
                     .iter()
@@ -544,7 +544,7 @@ impl File {
         }))
     }
 
-    pub fn meta(&self) -> &orie_format::Meta {
+    pub fn meta(&self) -> &phane_format::Meta {
         &self.meta
     }
 

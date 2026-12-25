@@ -1,7 +1,7 @@
-//! Derives for orie's format schema: the Rust types are the schema.
+//! Derives for phane's format schema: the Rust types are the schema.
 //!
 //! `#[derive(Schema)]` on a struct generates its `Default`, a `KEY_*` constant
-//! per property, and `orie_format::schema::Schema` (field metadata, get/set by
+//! per property, and `phane_format::schema::Schema` (field metadata, get/set by
 //! property key, set from directory JSON). `#[derive(SchemaEnum)]` makes an
 //! enum a property value (a stable id on the wire, a name in JSON).
 //!
@@ -15,7 +15,7 @@
 //! - `key = N`: the property key (required otherwise)
 //! - `name = "..."`: the JSON name (default: the field's name)
 //! - `default = expr`: the default value (default: `Default::default()`)
-//! - `editor`: editor-only, never exported to `.orie`
+//! - `editor`: editor-only, never exported to `.phane`
 //! - `animatable`: a Track may target it
 //! - `refers = "A|B"`: an object reference (`u32`) to one of these types
 //! - `accessor = "f32x2"`: an accessor reference; components `|`-separated, then `x` dimensions

@@ -18,11 +18,11 @@ edition = "2024"
 rust-version = "1.95"
 
 [workspace.dependencies]
-orie-editor-shell = { path = "apps/editor-shell" }
-orie-format = { path = "crates/format" }
-orie-runtime = { path = "crates/runtime" }
-orie-schema-derive = { path = "crates/schema-derive" }
-orie-shell-state = { path = "crates/shell-state" }
+phane-editor-shell = { path = "apps/editor-shell" }
+phane-format = { path = "crates/format" }
+phane-runtime = { path = "crates/runtime" }
+phane-schema-derive = { path = "crates/schema-derive" }
+phane-shell-state = { path = "crates/shell-state" }
 # --- Laminis ---
 laminis-color = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-render = { git = "https://github.com/origiri-dev/laminis.git" }

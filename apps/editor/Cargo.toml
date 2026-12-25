@@ -1,18 +1,18 @@
 [package]
-name = "orie-editor"
+name = "phane-editor"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "orie-editor"
+name = "phane-editor"
 path = "src/main.rs"
 
 [dependencies]
-orie-editor-shell = { workspace = true }
-orie-format = { workspace = true }
-orie-runtime = { workspace = true }
-orie-shell-state = { workspace = true }
+phane-editor-shell = { workspace = true }
+phane-format = { workspace = true }
+phane-runtime = { workspace = true }
+phane-shell-state = { workspace = true }
 # ---
 anyhow = { workspace = true }
 laminis-render = { workspace = true }

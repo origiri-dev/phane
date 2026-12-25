@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use orie_editor_shell::{InputRow, MainWindow, keyframes::keyframe_data};
+use phane_editor_shell::{InputRow, MainWindow, keyframes::keyframe_data};
 use origiri_keyframes::{Button, HandleMode, Interpolation, Mode, Modifiers, Request};
 use origiri_timeline::format_time;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -309,7 +309,7 @@ mod tests {
         let app = MainWindow::new().unwrap();
         // Not before: the panes are told of the size when it changes.
         window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
-        let _workspace = origiri_workspace::Workspace::new(&app, orie_shell_state::default_panes(), None, |_| ());
+        let _workspace = origiri_workspace::Workspace::new(&app, phane_shell_state::default_panes(), None, |_| ());
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/characters/face");
         let session = EditorSession::open(root.as_ref()).unwrap();
         let state = Rc::new(RefCell::new(EditorAppState::new(session)));

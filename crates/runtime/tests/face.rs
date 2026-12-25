@@ -4,12 +4,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glam::Vec2;
-use orie_runtime::{Character, File, InputError, InputKind, orie_format};
+use phane_runtime::{Character, File, InputError, InputKind, phane_format};
 
 fn face() -> Arc<File> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/characters/face");
-    let document = orie_format::dir::load(&root).expect("the test face loads");
-    File::load(&orie_format::orie_file::write(&document).unwrap()).unwrap()
+    let document = phane_format::dir::load(&root).expect("the test face loads");
+    File::load(&phane_format::phane_file::write(&document).unwrap()).unwrap()
 }
 
 /// The center of a sprite's vertices and its size.

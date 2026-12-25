@@ -1,7 +1,7 @@
-//! The `.orie` runtime file: write (export) and read.
+//! The `.phane` runtime file: write (export) and read.
 //!
 //! ```text
-//! "ORIE"  major u16  minor u16  chunk count u32
+//! "PHAN"  major u16  minor u16  chunk count u32
 //! chunk table: per chunk fourcc[4], offset u32, length u32, reserved u32
 //! chunks, each starting on a 64-byte boundary:
 //!   META  (key varuint, string) pairs, 0-terminated: name, author, license
@@ -27,7 +27,7 @@ use crate::model::*;
 use crate::schema::{FieldValue, Value};
 use crate::types::Kind;
 
-pub const MAGIC: [u8; 4] = *b"ORIE";
+pub const MAGIC: [u8; 4] = *b"PHAN";
 pub const MAJOR: u16 = 2;
 pub const MINOR: u16 = 0;
 const CHUNK_ALIGN: usize = 64;
@@ -41,7 +41,7 @@ const META_NAME: u32 = 1;
 const META_AUTHOR: u32 = 2;
 const META_LICENSE: u32 = 3;
 
-/// Serializes a validated document as a `.orie` file.
+/// Serializes a validated document as a `.phane` file.
 pub fn write(document: &Document) -> Result<Vec<u8>, FormatError> {
     document.validate()?;
     let mut chunks: Vec<([u8; 4], Vec<u8>)> = vec![
@@ -74,11 +74,11 @@ pub fn write(document: &Document) -> Result<Vec<u8>, FormatError> {
     Ok(w.bytes)
 }
 
-/// Parses and validates a `.orie` file.
+/// Parses and validates a `.phane` file.
 pub fn read(bytes: &[u8]) -> Result<Document, FormatError> {
     let mut r = Reader::new(bytes);
     if r.take(4)? != MAGIC {
-        return Err(FormatError::Malformed("not an .orie file"));
+        return Err(FormatError::Malformed("not a .phane file"));
     }
     let major = u16::from_le_bytes(r.take(2)?.try_into().expect("2 bytes"));
     let _minor = u16::from_le_bytes(r.take(2)?.try_into().expect("2 bytes"));

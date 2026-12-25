@@ -1,6 +1,6 @@
-//! `orie-viewer`: plays an orie character in a window.
+//! `phane-viewer`: plays a phane character in a window.
 //!
-//! `orie-viewer <character directory | file.orie>` shows the character drawn
+//! `phane-viewer <character directory | file.phane>` shows the character drawn
 //! by `laminis-render-wgpu`, a control for each of its inputs (built from the
 //! file's contract), the events it reports, and lets the character be dragged
 //! around so its soft bodies feel the motion.
@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use glam::{Affine2, Vec2};
 use laminis_render::{PixelFormat, Precision, Samples};
 use laminis_render_wgpu::Renderer;
-use orie_runtime::{File, InputKind, orie_format};
+use phane_runtime::{File, InputKind, phane_format};
 use origiri_viewport::ViewportBridge;
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
@@ -45,7 +45,7 @@ struct Gpu {
 
 fn load(path: &Path) -> Result<Arc<File>> {
     if path.is_dir() {
-        let document = orie_format::dir::load(path)?;
+        let document = phane_format::dir::load(path)?;
         Ok(File::from_document(document)?)
     } else {
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
@@ -56,7 +56,7 @@ fn load(path: &Path) -> Result<Arc<File>> {
 fn main() -> Result<()> {
     let path = std::env::args()
         .nth(1)
-        .context("usage: orie-viewer <character directory | file.orie>")?;
+        .context("usage: phane-viewer <character directory | file.phane>")?;
     let file = load(Path::new(&path)).with_context(|| format!("loading {path}"))?;
 
     slint::BackendSelector::new()

@@ -1,6 +1,6 @@
-//! Orie's commands and their rebindable keyboard shortcuts.
+//! Phane's commands and their rebindable keyboard shortcuts.
 //!
-//! Every command the editor offers is an [`OrieAction`]: the keymap binds
+//! Every command the editor offers is an [`PhaneAction`]: the keymap binds
 //! keys to them, and the menu bar lists them. A key press and a menu click
 //! run the same action.
 
@@ -12,12 +12,12 @@ use origiri_shortcuts::{
 
 /// A command of the editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum OrieAction {
+pub enum PhaneAction {
     NewProject,
     OpenProject,
     SaveProject,
     SaveProjectAs,
-    ExportOrie,
+    ExportPhane,
     ImportImage,
     Undo,
     Redo,
@@ -48,13 +48,13 @@ pub enum OrieAction {
     NudgeKeysRight,
 }
 
-impl OrieAction {
+impl PhaneAction {
     pub const ALL: [Self; 33] = [
         Self::NewProject,
         Self::OpenProject,
         Self::SaveProject,
         Self::SaveProjectAs,
-        Self::ExportOrie,
+        Self::ExportPhane,
         Self::ImportImage,
         Self::Undo,
         Self::Redo,
@@ -91,7 +91,7 @@ impl OrieAction {
             Self::OpenProject => "open_project",
             Self::SaveProject => "save_project",
             Self::SaveProjectAs => "save_project_as",
-            Self::ExportOrie => "export_orie",
+            Self::ExportPhane => "export_phane",
             Self::ImportImage => "import_image",
             Self::Undo => "undo",
             Self::Redo => "redo",
@@ -133,7 +133,7 @@ impl OrieAction {
             Self::OpenProject => "Open...",
             Self::SaveProject => "Save",
             Self::SaveProjectAs => "Save As...",
-            Self::ExportOrie => "Export .orie...",
+            Self::ExportPhane => "Export .phane...",
             Self::ImportImage => "Import Image...",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
@@ -172,7 +172,7 @@ impl OrieAction {
             | Self::OpenProject
             | Self::SaveProject
             | Self::SaveProjectAs
-            | Self::ExportOrie
+            | Self::ExportPhane
             | Self::ImportImage => "File",
             Self::Undo
             | Self::Redo
@@ -239,7 +239,7 @@ impl OrieAction {
             Self::OpenProject => vec![ctrl("o")],
             Self::SaveProject => vec![ctrl("s")],
             Self::SaveProjectAs => vec![ctrl_shift("s")],
-            Self::ExportOrie => vec![ctrl("e")],
+            Self::ExportPhane => vec![ctrl("e")],
             Self::ImportImage => vec![ctrl("i")],
             Self::Undo => vec![ctrl("z")],
             Self::Redo => vec![ctrl_shift("z"), ctrl("y")],
@@ -272,18 +272,18 @@ impl OrieAction {
     }
 }
 
-/// The action registry of every [`OrieAction`].
-pub fn orie_action_registry() -> ActionRegistry {
+/// The action registry of every [`PhaneAction`].
+pub fn phane_action_registry() -> ActionRegistry {
     ActionRegistry::new(
-        OrieAction::ALL
+        PhaneAction::ALL
             .into_iter()
             .map(|a| ActionDef::new(a.id(), a.label(), a.category(), a.default_bindings()))
             .collect(),
     )
-    .expect("Orie action ids are unique")
+    .expect("Phane action ids are unique")
 }
 
-/// Orie's keymap: the default bindings with the user's changes, persisted
+/// Phane's keymap: the default bindings with the user's changes, persisted
 /// as JSON.
 #[derive(Clone, Debug)]
 pub struct Keymap {
@@ -293,7 +293,7 @@ pub struct Keymap {
 impl Default for Keymap {
     fn default() -> Self {
         Self {
-            inner: EngineKeymap::new(orie_action_registry()),
+            inner: EngineKeymap::new(phane_action_registry()),
         }
     }
 }
@@ -303,7 +303,7 @@ impl Keymap {
     /// defaults.
     pub fn load_from_file(path: &Path) -> Self {
         Self {
-            inner: EngineKeymap::load_from_file(orie_action_registry(), path),
+            inner: EngineKeymap::load_from_file(phane_action_registry(), path),
         }
     }
 
@@ -321,7 +321,7 @@ impl Keymap {
     }
 
     /// The display tokens of `action`'s first binding; empty when unbound.
-    pub fn binding_tokens(&self, action: OrieAction) -> Vec<String> {
+    pub fn binding_tokens(&self, action: PhaneAction) -> Vec<String> {
         self.inner
             .bindings_for(action.id())
             .first()
@@ -330,7 +330,7 @@ impl Keymap {
     }
 
     /// The action a key press runs, if any.
-    pub fn match_key(&self, raw_key: &str, modifiers: Modifiers) -> Option<OrieAction> {
+    pub fn match_key(&self, raw_key: &str, modifiers: Modifiers) -> Option<PhaneAction> {
         let key = normalize_key_name(raw_key);
         if key.is_empty() {
             return None;
@@ -339,7 +339,7 @@ impl Keymap {
         self.inner
             .resolve(&stroke, &[])
             .first()
-            .and_then(|def| OrieAction::from_id(&def.id))
+            .and_then(|def| PhaneAction::from_id(&def.id))
     }
 }
 
@@ -349,8 +349,8 @@ mod tests {
 
     #[test]
     fn every_action_round_trips_through_its_id() {
-        for action in OrieAction::ALL {
-            assert_eq!(OrieAction::from_id(action.id()), Some(action));
+        for action in PhaneAction::ALL {
+            assert_eq!(PhaneAction::from_id(action.id()), Some(action));
         }
     }
 
@@ -360,15 +360,15 @@ mod tests {
         let ctrl = Modifiers::new(true, false, false, false);
         let ctrl_shift = Modifiers::new(true, true, false, false);
         let meta = Modifiers::new(false, false, false, true);
-        assert_eq!(keymap.match_key("s", ctrl), Some(OrieAction::SaveProject));
-        assert_eq!(keymap.match_key("z", ctrl_shift), Some(OrieAction::Redo));
+        assert_eq!(keymap.match_key("s", ctrl), Some(PhaneAction::SaveProject));
+        assert_eq!(keymap.match_key("z", ctrl_shift), Some(PhaneAction::Redo));
         assert_eq!(
             keymap.match_key(" ", Modifiers::NONE),
-            Some(OrieAction::TogglePlay)
+            Some(PhaneAction::TogglePlay)
         );
         assert_eq!(
             keymap.match_key("\u{7f}", Modifiers::NONE),
-            Some(OrieAction::DeleteSelected)
+            Some(PhaneAction::DeleteSelected)
         );
         assert_eq!(keymap.match_key("q", Modifiers::NONE), None);
         assert_eq!(keymap.match_key("k", meta), None, "Super+K is not K");
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn the_default_bindings_do_not_conflict() {
         let keymap = Keymap::default();
-        for action in OrieAction::ALL {
+        for action in PhaneAction::ALL {
             for stroke in action.default_bindings() {
                 assert!(
                     keymap.inner.find_conflicts(action.id(), &stroke).is_empty(),

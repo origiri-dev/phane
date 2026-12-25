@@ -1,11 +1,11 @@
 [package]
-name = "orie-viewer"
+name = "phane-viewer"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-orie-format = { workspace = true }
-orie-runtime = { workspace = true }
+phane-format = { workspace = true }
+phane-runtime = { workspace = true }
 origiri-appearance = { workspace = true }
 origiri-theme = { workspace = true }
 origiri-viewport = { workspace = true }

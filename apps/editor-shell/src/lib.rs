@@ -1,9 +1,9 @@
-//! Slint UI shell component and bindings for Orie editor.
+//! Slint UI shell component and bindings for Phane editor.
 
 pub mod keyframes;
 pub mod theme;
 
-use orie_shell_state::{Keymap, OrieAction};
+use phane_shell_state::{Keymap, PhaneAction};
 use origiri_panes::registry::ViewRegistry;
 use slint::{Model, ModelRc, SharedString, VecModel};
 
@@ -33,7 +33,7 @@ pub fn picker_menu_entries(registry: &ViewRegistry, icons: &MenuIcons) -> Vec<Me
 /// Which of them are checked is told by `check_menus`.
 pub fn main_menus(keymap: &Keymap, icons: &MenuIcons) -> Vec<MenuBarMenu> {
     let mut menus: Vec<(&'static str, Vec<MenuEntry>)> = Vec::new();
-    for action in OrieAction::ALL {
+    for action in PhaneAction::ALL {
         let icon = icons.invoke_action(action.id().into());
         let entry = MenuEntry {
             has_icon: icon.size().width > 0,
@@ -42,8 +42,8 @@ pub fn main_menus(keymap: &Keymap, icons: &MenuIcons) -> Vec<MenuBarMenu> {
             label: action.label().into(),
             enabled: true,
             kind: match action {
-                OrieAction::TogglePreview => MenuItemKind::Toggle,
-                OrieAction::UnlockLayout | OrieAction::LockLayout | OrieAction::LockLayoutAndSizes => {
+                PhaneAction::TogglePreview => MenuItemKind::Toggle,
+                PhaneAction::UnlockLayout | PhaneAction::LockLayout | PhaneAction::LockLayoutAndSizes => {
                     MenuItemKind::Radio
                 }
                 _ => MenuItemKind::Action,
@@ -79,11 +79,11 @@ pub fn check_menus(app: &MainWindow) {
     let panes = app.get_pane_status();
     for menu in app.get_main_menus().iter() {
         for (row, entry) in menu.items.iter().enumerate() {
-            let checked = match OrieAction::from_id(&entry.id) {
-                Some(OrieAction::TogglePreview) => app.get_preview_mode(),
-                Some(OrieAction::UnlockLayout) => !panes.layout_locked,
-                Some(OrieAction::LockLayout) => panes.layout_locked && !panes.size_locked,
-                Some(OrieAction::LockLayoutAndSizes) => panes.size_locked,
+            let checked = match PhaneAction::from_id(&entry.id) {
+                Some(PhaneAction::TogglePreview) => app.get_preview_mode(),
+                Some(PhaneAction::UnlockLayout) => !panes.layout_locked,
+                Some(PhaneAction::LockLayout) => panes.layout_locked && !panes.size_locked,
+                Some(PhaneAction::LockLayoutAndSizes) => panes.size_locked,
                 _ => continue,
             };
             if entry.checked != checked {

@@ -1,4 +1,4 @@
-//! Specimen suite for `orie-editor-shell` via `origiri-hyohon`.
+//! Specimen suite for `phane-editor-shell` via `origiri-hyohon`.
 //!
 //! - `HYOHON_UPDATE=1` updates golden frames in `tests/specimens/`.
 //! - `HYOHON_UPDATE_BASELINE=1` updates `tests/hyohon.baseline`.

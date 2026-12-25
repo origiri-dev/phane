@@ -7,7 +7,7 @@ use glam::{Affine2, Vec2};
 use laminis_render::{
     BoundFill, FillRule, Geometry, Item, LineCap, LineJoin, Paint, Path, Stroke, Tessellation,
 };
-use orie_format::{self as format, Color, StrokeCap, StrokeJoin};
+use phane_format::{self as format, Color, StrokeCap, StrokeJoin};
 
 /// How far an outline may be from the true curve, in target pixels.
 const TOLERANCE: f32 = 0.1;

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use glam::{Affine2, Vec2};
 use laminis_render::{Item, Path, PixelFormat, Samples, Target, render};
-use orie_format::*;
-use orie_runtime::{File, orie_format};
+use phane_format::*;
+use phane_runtime::{File, phane_format};
 
 const BIN: &str = "meshes/shapes.bin";
 
@@ -148,7 +148,7 @@ fn both_file_forms_keep_shapes() {
     let root = FilePath::new(env!("CARGO_TARGET_TMPDIR")).join("shapes");
     let _ = std::fs::remove_dir_all(&root);
     project.save(&root).unwrap();
-    let binary = orie_file::read(&orie_file::write(&document).unwrap()).unwrap();
+    let binary = phane_file::read(&phane_file::write(&document).unwrap()).unwrap();
     let shapes = |document: &Document| -> Vec<_> {
         let shape = |object: &Object| match &object.kind {
             Kind::Shape(shape) => Some((document.path(shape), shape.fill, shape.stroke)),
@@ -215,7 +215,7 @@ fn bones_and_deform_keys_move_the_points() {
 #[test]
 fn shapes_are_cut_finer_when_shown_larger() {
     let mut character = load(&project()).instantiate();
-    let vertices = |c: &orie_runtime::Character| match &c.items(Affine2::IDENTITY)[0] {
+    let vertices = |c: &phane_runtime::Character| match &c.items(Affine2::IDENTITY)[0] {
         Item::Mesh { positions, .. } => positions.len(),
         Item::Group { .. } => 0,
     };

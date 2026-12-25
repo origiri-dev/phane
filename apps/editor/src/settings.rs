@@ -1,13 +1,13 @@
-//! The settings pane: shows Orie's [`Settings`], and applies and stores them
+//! The settings pane: shows Phane's [`Settings`], and applies and stores them
 //! whenever the user changes one.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use orie_editor_shell::theme::Appearance;
-use orie_editor_shell::{AppSettings, LookFamily, LookOption, MainWindow, SettingsColor, SettingsSearch, Shortcuts};
-use orie_shell_state::Settings;
+use phane_editor_shell::theme::Appearance;
+use phane_editor_shell::{AppSettings, LookFamily, LookOption, MainWindow, SettingsColor, SettingsSearch, Shortcuts};
+use phane_shell_state::Settings;
 use origiri_settings::{ACCENT_SWATCHES, look_families};
 use origiri_theme::palette::RgbColor;
 use origiri_theme::{Environment, MaterialSupport, Platform};
@@ -150,7 +150,7 @@ pub fn leave(app: &MainWindow) {
 
 #[cfg(test)]
 mod tests {
-    use orie_shell_state::{SETTINGS_SIZE, SETTINGS_VIEW, default_panes};
+    use phane_shell_state::{SETTINGS_SIZE, SETTINGS_VIEW, default_panes};
     use origiri_workspace::Workspace;
     use origiri_theme::palette::presets::{SchemeVariant, origiri};
     use origiri_theme::{Accent, ColorScheme, Look};
@@ -174,7 +174,7 @@ mod tests {
 
     const SIZE: (u32, u32) = (1280, 800);
 
-    /// Lets the window settle; `ORIE_TEST_PICTURES` names a directory to
+    /// Lets the window settle; `PHANE_TEST_PICTURES` names a directory to
     /// save what it shows in, as `<name>.ppm`.
     fn settle(window: &MinimalSoftwareWindow, name: &str) {
         let size = window.size();
@@ -186,7 +186,7 @@ mod tests {
                 renderer.render(&mut pixels, size.width as usize);
             });
         }
-        if let Ok(dir) = std::env::var("ORIE_TEST_PICTURES") {
+        if let Ok(dir) = std::env::var("PHANE_TEST_PICTURES") {
             let mut ppm = format!("P6\n{} {}\n255\n", size.width, size.height).into_bytes();
             ppm.extend(pixels.iter().flat_map(|p| [p.r, p.g, p.b]));
             std::fs::write(format!("{dir}/{name}.ppm"), ppm).unwrap();
@@ -209,7 +209,7 @@ mod tests {
         app.window().set_size(PhysicalSize::new(SIZE.0, SIZE.1));
         let workspace = Workspace::new(&app, default_panes(), None, |_| ());
 
-        let path = std::env::temp_dir().join(format!("orie-pane-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("phane-pane-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let appearance = Appearance::manual(Settings::default().theme.to_settings());
         appearance.attach(&app);

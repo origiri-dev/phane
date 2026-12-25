@@ -1,10 +1,10 @@
 [package]
-name = "orie-runtime"
+name = "phane-runtime"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-orie-format = { workspace = true }
+phane-format = { workspace = true }
 glam = { workspace = true }
 laminis-render = { workspace = true }
 

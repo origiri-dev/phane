@@ -2,7 +2,7 @@
 //! generic readers, writers and validators use.
 //!
 //! Every object type is a Rust struct deriving [`Schema`]; its fields carry
-//! their property keys and roles. Nothing else lists properties: the `.orie`
+//! their property keys and roles. Nothing else lists properties: the `.phane`
 //! reader and writer, the directory loader and reference validation all walk
 //! [`FieldDef`]s, so a new type or property is added in one place.
 
@@ -50,7 +50,7 @@ pub struct FieldDef {
     /// Its name in the directory form's JSON.
     pub name: &'static str,
     pub backing: Backing,
-    /// Kept in the directory, never exported to `.orie`.
+    /// Kept in the directory, never exported to `.phane`.
     pub editor: bool,
     pub animatable: bool,
     pub role: Role,

@@ -1,7 +1,7 @@
 //! Animations: their tracks, their loop mode and the events they pass.
 
 use glam::Vec2;
-use orie_format::LoopMode;
+use phane_format::LoopMode;
 
 use crate::curve::{DeformCurve, FloatCurve, position};
 

@@ -1,4 +1,4 @@
-//! KTX2 for orie textures: `VK_FORMAT_R8G8B8A8_SRGB`, premultiplied alpha,
+//! KTX2 for phane textures: `VK_FORMAT_R8G8B8A8_SRGB`, premultiplied alpha,
 //! a full mip chain, Zstandard supercompression.
 //!
 //! Only this profile is written. The reader also takes an uncompressed level
@@ -74,7 +74,7 @@ pub fn encode(image: &Image) -> Result<Vec<u8>, FormatError> {
     Ok(w.bytes)
 }
 
-/// Decodes a KTX2 texture of the orie profile, prepared for `space`.
+/// Decodes a KTX2 texture of the phane profile, prepared for `space`.
 pub fn decode(bytes: &[u8], space: BlendSpace) -> Result<Image, FormatError> {
     let mut r = Reader::new(bytes);
     if r.take(12)? != IDENTIFIER {

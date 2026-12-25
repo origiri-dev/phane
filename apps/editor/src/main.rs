@@ -18,17 +18,17 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{Affine2, Vec2};
-use orie_editor_shell::{
+use phane_editor_shell::{
     AppSettings, HexColor, InputRow, MainWindow, MenuIcons, ShapeLook, ToggleItem, TreeNode, TreePlace, check_menus, main_menus, picker_menu_entries,
 };
-use orie_format::{
+use phane_format::{
     BlendMode, BlendSpace, Color, ConditionOp, FillRule, FollowWhen, HitShape, LayerBlend,
     LoopMode, PointerEvent, StrokeCap, StrokeJoin,
 };
 use laminis_render::{PixelFormat, Precision, Samples};
 use laminis_render_wgpu::Renderer;
-use orie_runtime::{Character, File, InputKind};
-use orie_shell_state::{AppPaths, Keymap, OrieAction, SETTINGS_SIZE, SETTINGS_VIEW, Settings, default_panes};
+use phane_runtime::{Character, File, InputKind};
+use phane_shell_state::{AppPaths, Keymap, PhaneAction, SETTINGS_SIZE, SETTINGS_VIEW, Settings, default_panes};
 use origiri_panes::workspace::{PaneLock, Panes};
 use origiri_shortcuts::Modifiers;
 use origiri_viewport::ViewportBridge;
@@ -788,7 +788,7 @@ fn do_import_image(state: &mut EditorAppState) -> bool {
 
 fn do_export(state: &mut EditorAppState) {
     let default_name = format!(
-        "{}.orie",
+        "{}.phane",
         state
             .session
             .project()
@@ -798,8 +798,8 @@ fn do_export(state: &mut EditorAppState) {
             .replace(' ', "-")
     );
     let mut dialog = rfd::FileDialog::new()
-        .set_title("Export .orie Runtime File")
-        .add_filter("Orie Character", &["orie"])
+        .set_title("Export .phane Runtime File")
+        .add_filter("Phane Character", &["phane"])
         .set_file_name(default_name);
     if let Some(dir) = state.session.project_path() {
         dialog = dialog.set_directory(dir);
@@ -807,7 +807,7 @@ fn do_export(state: &mut EditorAppState) {
     let Some(path) = dialog.save_file() else {
         return;
     };
-    if let Err(err) = state.session.export_orie(&path) {
+    if let Err(err) = state.session.export_phane(&path) {
         state.session.set_error(format!("Export failed: {err:#}"));
     }
 }
@@ -837,12 +837,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     hex.on_parse(|text, otherwise| text.parse().map_or(otherwise, to_slint_color));
     let blend_modes: Vec<SharedString> = BlendMode::ALL.iter().map(|m| m.name().into()).collect();
     app.set_blend_modes(ModelRc::new(VecModel::from(blend_modes)));
-    let appearance = orie_editor_shell::theme::Appearance::new(settings.theme.to_settings());
+    let appearance = phane_editor_shell::theme::Appearance::new(settings.theme.to_settings());
     appearance.attach(&app);
     if let Some(paths) = &paths
         && let Err(err) = paths.ensure_dirs()
     {
-        eprintln!("orie: cannot create the settings directory: {err}");
+        eprintln!("phane: cannot create the settings directory: {err}");
     }
     let workspace_path = paths.as_ref().map(AppPaths::workspace_path);
     let keymap_path = paths.as_ref().map(AppPaths::keymap_path);
@@ -1126,7 +1126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let state = state.clone();
         let weak = app.as_weak();
         let inputs = preview_inputs.clone();
-        app.on_export_orie(move || {
+        app.on_export_phane(move || {
             let mut st = state.borrow_mut();
             do_export(&mut st);
             if let Some(app) = weak.upgrade() {
@@ -2142,7 +2142,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Commands: a key press and a menu entry run the same action.
-    let run_action: Rc<dyn Fn(OrieAction) -> bool> = {
+    let run_action: Rc<dyn Fn(PhaneAction) -> bool> = {
         let state = state.clone();
         let inputs = preview_inputs.clone();
         let weak = app.as_weak();
@@ -2164,78 +2164,78 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 app.window().request_redraw();
             };
             match action {
-                OrieAction::NewProject => app.invoke_new_project(),
-                OrieAction::OpenProject => app.invoke_open_project(),
-                OrieAction::SaveProject => app.invoke_save_project(),
-                OrieAction::SaveProjectAs => app.invoke_save_project_as(),
-                OrieAction::ExportOrie => app.invoke_export_orie(),
-                OrieAction::ImportImage => app.invoke_import_image(),
-                OrieAction::Undo => app.invoke_undo(),
-                OrieAction::Redo => app.invoke_redo(),
-                OrieAction::DeleteSelected if state.borrow().timeline_active => {
+                PhaneAction::NewProject => app.invoke_new_project(),
+                PhaneAction::OpenProject => app.invoke_open_project(),
+                PhaneAction::SaveProject => app.invoke_save_project(),
+                PhaneAction::SaveProjectAs => app.invoke_save_project_as(),
+                PhaneAction::ExportPhane => app.invoke_export_phane(),
+                PhaneAction::ImportImage => app.invoke_import_image(),
+                PhaneAction::Undo => app.invoke_undo(),
+                PhaneAction::Redo => app.invoke_redo(),
+                PhaneAction::DeleteSelected if state.borrow().timeline_active => {
                     on_keys(&EditorSession::delete_selected_keys);
                 }
-                OrieAction::DeleteSelected
+                PhaneAction::DeleteSelected
                     if state.borrow().session.tool() == EditTool::Reshape
                         && !state.borrow().session.selected_points().is_empty() =>
                 {
                     on_keys(&EditorSession::delete_points);
                 }
-                OrieAction::DeleteSelected => app.invoke_delete_node(),
-                OrieAction::CopyKeys => on_keys(&|s| {
+                PhaneAction::DeleteSelected => app.invoke_delete_node(),
+                PhaneAction::CopyKeys => on_keys(&|s| {
                     s.copy_keys();
                     false
                 }),
-                OrieAction::PasteKeys => on_keys(&EditorSession::paste_keys),
-                OrieAction::DuplicateKeys => on_keys(&EditorSession::duplicate_keys),
-                OrieAction::SelectAllKeys => on_keys(&|s| {
+                PhaneAction::PasteKeys => on_keys(&EditorSession::paste_keys),
+                PhaneAction::DuplicateKeys => on_keys(&EditorSession::duplicate_keys),
+                PhaneAction::SelectAllKeys => on_keys(&|s| {
                     s.keyframes_mut().select_all();
                     false
                 }),
-                OrieAction::NudgeKeysLeft => on_keys(&|s| s.nudge_keys(-1)),
-                OrieAction::NudgeKeysRight => on_keys(&|s| s.nudge_keys(1)),
-                OrieAction::PreviousFrame => on_keys(&|s| {
+                PhaneAction::NudgeKeysLeft => on_keys(&|s| s.nudge_keys(-1)),
+                PhaneAction::NudgeKeysRight => on_keys(&|s| s.nudge_keys(1)),
+                PhaneAction::PreviousFrame => on_keys(&|s| {
                     s.step_playhead(-1);
                     false
                 }),
-                OrieAction::NextFrame => on_keys(&|s| {
+                PhaneAction::NextFrame => on_keys(&|s| {
                     s.step_playhead(1);
                     false
                 }),
-                OrieAction::Settings | OrieAction::KeyboardShortcuts => {
-                    if action == OrieAction::KeyboardShortcuts {
+                PhaneAction::Settings | PhaneAction::KeyboardShortcuts => {
+                    if action == PhaneAction::KeyboardShortcuts {
                         app.global::<AppSettings>().set_section("shortcuts".into());
                     }
                     workspace.open_view(SETTINGS_VIEW, SETTINGS_SIZE);
                 }
-                OrieAction::ToolSelect => {
+                PhaneAction::ToolSelect => {
                     app.invoke_select_edit_tool(EditTool::Select.id().into());
                 }
-                OrieAction::ToolReshape => {
+                PhaneAction::ToolReshape => {
                     app.invoke_select_edit_tool(EditTool::Reshape.id().into());
                 }
-                OrieAction::ToolPinPaint => {
+                PhaneAction::ToolPinPaint => {
                     app.invoke_select_edit_tool(EditTool::PinPaint.id().into());
                 }
-                OrieAction::ToolPen => {
+                PhaneAction::ToolPen => {
                     app.invoke_select_edit_tool(EditTool::Pen.id().into());
                 }
-                OrieAction::ToolRectangle => {
+                PhaneAction::ToolRectangle => {
                     app.invoke_select_edit_tool(EditTool::Rectangle.id().into());
                 }
-                OrieAction::ToolEllipse => {
+                PhaneAction::ToolEllipse => {
                     app.invoke_select_edit_tool(EditTool::Ellipse.id().into());
                 }
-                OrieAction::TogglePreview => app.invoke_select_mode(if app.get_preview_mode() { "edit" } else { "preview" }.into()),
-                OrieAction::FitView => app.invoke_fit_view(),
-                OrieAction::ResetLayout => workspace.update(Panes::reset),
-                OrieAction::UnlockLayout => workspace.update(|panes| panes.set_lock(PaneLock::None)),
-                OrieAction::LockLayout => workspace.update(|panes| panes.set_lock(PaneLock::Layout)),
-                OrieAction::LockLayoutAndSizes => {
+                PhaneAction::TogglePreview => app.invoke_select_mode(if app.get_preview_mode() { "edit" } else { "preview" }.into()),
+                PhaneAction::FitView => app.invoke_fit_view(),
+                PhaneAction::ResetLayout => workspace.update(Panes::reset),
+                PhaneAction::UnlockLayout => workspace.update(|panes| panes.set_lock(PaneLock::None)),
+                PhaneAction::LockLayout => workspace.update(|panes| panes.set_lock(PaneLock::Layout)),
+                PhaneAction::LockLayoutAndSizes => {
                     workspace.update(|panes| panes.set_lock(PaneLock::LayoutAndSize));
                 }
-                OrieAction::KeyPose => app.invoke_timeline_key_transform(),
-                OrieAction::TogglePlay => app.invoke_timeline_toggle_play(),
+                PhaneAction::KeyPose => app.invoke_timeline_key_transform(),
+                PhaneAction::TogglePlay => app.invoke_timeline_toggle_play(),
             }
             true
         })
@@ -2279,7 +2279,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let run_action = run_action.clone();
         app.on_menu_triggered(move |_menu, item| {
-            if let Some(action) = OrieAction::from_id(item.as_str()) {
+            if let Some(action) = PhaneAction::from_id(item.as_str()) {
                 run_action(action);
             }
         });

@@ -1,14 +1,14 @@
 //! Every object type of the format, as Rust types: the schema itself.
 //!
 //! A type's struct carries its type key, its allowed parents and, per field,
-//! the property key and role (see `orie-schema-derive`). Adding a type is
+//! the property key and role (see `phane-schema-derive`). Adding a type is
 //! adding a struct here and its name to `kinds!`; readers, writers, the
 //! directory loader and reference validation pick it up from the schema.
 //!
 //! A type with key `t` owns property keys `10t..=10t+9`; keys 1 to 9 belong
 //! to every object (`keys::prop`). Keys are never changed or reused.
 
-use orie_schema_derive::{Schema, SchemaEnum};
+use phane_schema_derive::{Schema, SchemaEnum};
 
 pub use laminis_color::{BlendMode, BlendSpace};
 
