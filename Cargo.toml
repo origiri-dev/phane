@@ -46,7 +46,9 @@ origiri-shortcuts-view = { git = "https://github.com/origiri-dev/origiri-framewo
 origiri-theme = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-timeline = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-viewport = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
-origiri-workspace = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-workspace = { git = "https://github.com/origiri-dev/origiri-frameworks.git", features = [
+  "winit",
+] }
 # --- Crates.io ---
 anyhow = "1"
 bytemuck = "1"

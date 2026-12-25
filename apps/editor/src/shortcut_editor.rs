@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use orie_editor_shell::{
     KeyboardKey, MainWindow, MenuIcons, ShortcutActionItem, ShortcutBindingItem, ShortcutCategoryGroup,
-    ShortcutCategoryOption, ShortcutConflictInfo, ShortcutKeyGroupItem, Shortcuts, check_preview, main_menus,
+    ShortcutCategoryOption, ShortcutConflictInfo, ShortcutKeyGroupItem, Shortcuts, check_menus, main_menus,
 };
 use orie_shell_state::Keymap;
 use origiri_shortcuts::{
@@ -287,7 +287,7 @@ impl ShortcutEditor {
         });
         if let Some(app) = self.app.upgrade() {
             app.set_main_menus(model(main_menus(&self.keymap.borrow(), &app.global::<MenuIcons>())));
-            check_preview(&app);
+            check_menus(&app);
         }
         let saved = match &self.keymap_path {
             Some(path) => self.keymap.borrow().save_to_file(path),

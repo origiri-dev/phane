@@ -37,6 +37,9 @@ pub enum OrieAction {
     TogglePreview,
     FitView,
     ResetLayout,
+    UnlockLayout,
+    LockLayout,
+    LockLayoutAndSizes,
     KeyPose,
     TogglePlay,
     PreviousFrame,
@@ -46,7 +49,7 @@ pub enum OrieAction {
 }
 
 impl OrieAction {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 33] = [
         Self::NewProject,
         Self::OpenProject,
         Self::SaveProject,
@@ -71,6 +74,9 @@ impl OrieAction {
         Self::TogglePreview,
         Self::FitView,
         Self::ResetLayout,
+        Self::UnlockLayout,
+        Self::LockLayout,
+        Self::LockLayoutAndSizes,
         Self::KeyPose,
         Self::TogglePlay,
         Self::PreviousFrame,
@@ -101,6 +107,9 @@ impl OrieAction {
             Self::TogglePreview => "toggle_preview",
             Self::FitView => "fit_view",
             Self::ResetLayout => "reset_layout",
+            Self::UnlockLayout => "unlock_layout",
+            Self::LockLayout => "lock_layout",
+            Self::LockLayoutAndSizes => "lock_layout_and_sizes",
             Self::KeyPose => "key_pose",
             Self::TogglePlay => "toggle_play",
             Self::CopyKeys => "copy_keys",
@@ -140,6 +149,9 @@ impl OrieAction {
             Self::TogglePreview => "Preview",
             Self::FitView => "Fit View",
             Self::ResetLayout => "Reset Layout",
+            Self::UnlockLayout => "Unlocked",
+            Self::LockLayout => "Lock Layout",
+            Self::LockLayoutAndSizes => "Lock Layout and Sizes",
             Self::KeyPose => "Key Pose",
             Self::TogglePlay => "Play / Pause",
             Self::CopyKeys => "Copy Keys",
@@ -177,7 +189,12 @@ impl OrieAction {
             | Self::ToolPen
             | Self::ToolRectangle
             | Self::ToolEllipse => "Tools",
-            Self::TogglePreview | Self::FitView | Self::ResetLayout => "View",
+            Self::TogglePreview
+            | Self::FitView
+            | Self::ResetLayout
+            | Self::UnlockLayout
+            | Self::LockLayout
+            | Self::LockLayoutAndSizes => "View",
             Self::KeyPose
             | Self::TogglePlay
             | Self::PreviousFrame
@@ -240,7 +257,7 @@ impl OrieAction {
             Self::ToolEllipse => vec![key("6")],
             Self::TogglePreview => vec![key("tab")],
             Self::FitView => vec![key("f")],
-            Self::ResetLayout => Vec::new(),
+            Self::ResetLayout | Self::UnlockLayout | Self::LockLayout | Self::LockLayoutAndSizes => Vec::new(),
             Self::KeyPose => vec![key("k")],
             Self::TogglePlay => vec![key("space")],
             Self::CopyKeys => vec![ctrl("c")],

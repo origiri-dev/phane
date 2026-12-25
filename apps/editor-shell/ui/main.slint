@@ -7,25 +7,30 @@ import {
     MenuBar,
     MenuBarMenu,
     MenuEntry,
+    MenuItemEntry,
+    MenuItemKind,
     PaneCell,
     PaneDrop,
     PaneEvent,
     PaneEventKind,
     PaneGrounds,
     PaneHost,
+    PaneOptions,
+    PaneOverlay,
     PaneStatus,
     StatusBar,
+    SubmenuEntry,
     ToggleGroup,
     ToggleItem,
-    ToolBar,
     ToolBarSeparator,
+    ToolbarSizes,
     TreeNode,
     TreePlace,
 } from "@origiri/widgets.slint";
 import { MenuIcons } from "menu_icons.slint";
 import { OutlinerPanel } from "outliner_panel.slint";
 import { HexColor, InputRow, PropertiesPanel, ShapeLook } from "properties_panel.slint";
-import { TimelinePanel } from "timeline_panel.slint";
+import { TimelineOptions, TimelinePanel } from "timeline_panel.slint";
 import {
     KeyframeCurve,
     KeyframeData,
@@ -37,7 +42,7 @@ import {
     TimeTick,
 } from "@origiri-keyframes/keyframes.slint";
 import { AppSettings, SettingsPanel } from "settings_panel.slint";
-import { LookOption, SettingsColor, SettingsSearch } from "@origiri-settings/settings.slint";
+import { LookFamily, LookOption, SettingsColor, SettingsSearch } from "@origiri-settings/settings.slint";
 import { Shortcuts } from "shortcut_settings.slint";
 import { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
 import {
@@ -49,7 +54,7 @@ import {
     ShortcutKeyGroupItem,
 } from "@origiri-shortcuts/shortcuts_view.slint";
 
-export { AppSettings, LookOption, MenuIcons, PaneCell, PaneDrop, PaneEvent, PaneEventKind, PaneStatus, SettingsColor, SettingsSearch, Shortcuts, ToggleItem, TreeNode, TreePlace, InputRow, HexColor, ShapeLook, Tokens, MenuBarMenu, MenuEntry }
+export { AppSettings, LookFamily, LookOption, MenuIcons, MenuItemEntry, PaneCell, PaneDrop, PaneEvent, PaneEventKind, PaneStatus, SettingsColor, SettingsSearch, Shortcuts, ToggleItem, TreeNode, TreePlace, InputRow, HexColor, ShapeLook, Tokens, MenuBarMenu, MenuEntry }
 export {
     KeyframeCurve,
     KeyframeData,
@@ -382,12 +387,47 @@ export component MainWindow inherits Window {
     callback shortcut-key(string, bool, bool, bool, bool) -> bool;
     callback menu-triggered(string, string);
 
+    // What the options of a view take in its pane's header. The setup pose has
+    // no keys to show.
+    pure function options-width(view: string) -> length {
+        view == "timeline" && root.timeline-active-animation >= 0 ? 2 * Tokens.target-min + Tokens.spacing-small : 0px
+    }
+
+    pure function pane-options(view: string) -> [SubmenuEntry] {
+        root.options-width(view) > 0px ? [
+            { kind: MenuItemKind.radio, label: "Sheet", enabled: true, checked: root.timeline-mode-id == "sheet" },
+            { kind: MenuItemKind.radio, label: "Curves", enabled: true, checked: root.timeline-mode-id == "curves" },
+        ] : []
+    }
+
+    function choose-option(view: string, i: int) {
+        if (view == "timeline") {
+            root.timeline-mode-picked(i == 0 ? "sheet" : "curves");
+        }
+    }
+
+    // The pane that has a window to itself.
+    property <int> only-pane;
+
+    function close-window() {
+        root.pane-event({ kind: PaneEventKind.close-pane, id: root.only-pane, group: -1 });
+    }
+
     forward-focus: main-focus;
 
     main-focus := FocusScope {
         // Keys the focused control does not take itself: a text field keeps
         // its own Ctrl+C, Ctrl+Z and Delete.
         key-pressed(event) => {
+            if (root.pane-status.transient) {
+                // The settings have the window to themselves: no key there is
+                // for the character.
+                if (event.text == Key.Escape && Shortcuts.capturing-action-id == "") {
+                    root.close-window();
+                    return accept;
+                }
+                return reject;
+            }
             if (Shortcuts.capturing-action-id == "" && root.shortcut-key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.modifiers.meta)) {
                 return accept;
             }
@@ -406,81 +446,8 @@ export component MainWindow inherits Window {
                         owner: "main-menu";
                         container-right: root.width;
                         menus: root.main-menus;
-                        triggered(menu, item) => {
-                            root.menu-triggered(menu, item);
-                            main-focus.focus();
-                        }
-                    }
-                }
-            }
-
-            // Toolbar: history, mode and edit tools.
-            if !root.detached: ToolBar {
-                Text {
-                    text: "Orie";
-                    font-size: Tokens.font-size-large;
-                    font-weight: 800;
-                    color: Tokens.accent;
-                    vertical-alignment: center;
-                }
-
-                ToolBarSeparator {}
-
-                VerticalLayout {
-                    alignment: center;
-
-                    ActionButton {
-                        text: "Undo";
-                        enabled: root.can-undo;
-                        clicked => { root.undo(); }
-                    }
-                }
-
-                VerticalLayout {
-                    alignment: center;
-
-                    ActionButton {
-                        text: "Redo";
-                        enabled: root.can-redo;
-                        clicked => { root.redo(); }
-                    }
-                }
-
-                ToolBarSeparator {}
-
-                VerticalLayout {
-                    alignment: center;
-
-                    ToggleGroup {
-                        min-width: self.preferred-width;
-                        items: [{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }];
-                        selected-id <=> root.mode;
-                        selected(id) => { root.select-mode(id); }
-                    }
-                }
-
-                if !root.preview-mode: AdaptiveToggleGroup {
-                    items: root.tools;
-                    selected-id <=> root.edit-tool;
-                    selected(id) => { root.select-edit-tool(id); }
-                }
-
-                if !root.preview-mode && root.edit-tool == "reshape" && root.reshapes-mesh: AdaptiveToggleGroup {
-                    items: [
-                        { id: "point", label: "Points" },
-                        { id: "edge", label: "Edges" },
-                        { id: "face", label: "Faces" },
-                    ];
-                    selected-id <=> root.reshape-element;
-                    selected(id) => { root.select-reshape-element(id); }
-                }
-
-                VerticalLayout {
-                    alignment: center;
-
-                    ActionButton {
-                        text: "Fit";
-                        clicked => { root.fit-view(); }
+                        triggered(menu, item) => { root.menu-triggered(menu, item); }
+                        closed => { main-focus.focus(); }
                     }
                 }
             }
@@ -496,13 +463,125 @@ export component MainWindow inherits Window {
                 }
 
                 for cell in root.pane-cells: Rectangle {
+                    z: cell.overlay ? 30 : 20;
                     x: cell.x;
                     y: cell.y;
                     width: cell.width;
                     height: cell.height;
 
+                    // What a pane lets the user choose about how it shows
+                    // things: in its header, and in its menu (`pane-options`).
+                    if cell.kind == "header" && cell.view-type == "timeline" && root.options-width("timeline") > 0px: PaneOptions {
+                        cell: cell;
+                        status: root.pane-status;
+
+                        TimelineOptions {
+                            selected-id <=> root.timeline-mode-id;
+                            selected(id) => {
+                                root.timeline-mode-picked(id);
+                                main-focus.focus();
+                            }
+                        }
+                    }
+
                     if cell.kind == "content": Rectangle {
                         clip: true;
+
+                        // Toolbar cell: history, mode and edit tools. Its ground is
+                        // `PaneGrounds`'.
+                        if cell.view-type == "tools": HorizontalLayout {
+                            width: 100%;
+                            height: 100%;
+                            padding-left: Tokens.spacing-medium;
+                            padding-right: Tokens.spacing-medium;
+                            padding-top: Tokens.spacing-small;
+                            padding-bottom: Tokens.spacing-small;
+                            spacing: Tokens.spacing-small;
+                            alignment: start;
+
+                            Text {
+                                text: "Orie";
+                                font-size: Tokens.font-size-large;
+                                font-weight: 800;
+                                color: Tokens.accent;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            ToolBarSeparator { height: 100%; }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                ActionButton {
+                                    height: ToolbarSizes.control(cell.size);
+                                    text: "Undo";
+                                    enabled: root.can-undo;
+                                    clicked => { root.undo(); }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                ActionButton {
+                                    height: ToolbarSizes.control(cell.size);
+                                    text: "Redo";
+                                    enabled: root.can-redo;
+                                    clicked => { root.redo(); }
+                                }
+                            }
+
+                            ToolBarSeparator { height: 100%; }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                ToggleGroup {
+                                    size: ToolbarSizes.control(cell.size);
+                                    min-width: self.preferred-width;
+                                    items: [{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }];
+                                    selected-id <=> root.mode;
+                                    selected(id) => { root.select-mode(id); }
+                                }
+                            }
+
+                            if !root.preview-mode: VerticalLayout {
+                                alignment: center;
+
+                                AdaptiveToggleGroup {
+                                    size: ToolbarSizes.control(cell.size);
+                                    items: root.tools;
+                                    selected-id <=> root.edit-tool;
+                                    selected(id) => { root.select-edit-tool(id); }
+                                }
+                            }
+
+                            if !root.preview-mode && root.edit-tool == "reshape" && root.reshapes-mesh: VerticalLayout {
+                                alignment: center;
+
+                                AdaptiveToggleGroup {
+                                    size: ToolbarSizes.control(cell.size);
+                                    items: [
+                                        { id: "point", label: "Points" },
+                                        { id: "edge", label: "Edges" },
+                                        { id: "face", label: "Faces" },
+                                    ];
+                                    selected-id <=> root.reshape-element;
+                                    selected(id) => { root.select-reshape-element(id); }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                ActionButton {
+                                    height: ToolbarSizes.control(cell.size);
+                                    text: "Fit";
+                                    clicked => { root.fit-view(); }
+                                }
+                            }
+                        }
 
                         // Viewport cell
                         if cell.view-type == "viewport": Rectangle {
@@ -596,6 +675,7 @@ export component MainWindow inherits Window {
 
                         // Settings cell
                         if cell.view-type == "settings": SettingsPanel {
+                            init => { root.only-pane = cell.id; }
                             width: 100%;
                             height: 100%;
                         }
@@ -612,7 +692,6 @@ export component MainWindow inherits Window {
                             auto-key <=> root.timeline-auto-key;
                             deform-mode <=> root.timeline-deform-mode;
                             keyframes: root.timeline-keyframes;
-                            mode-id <=> root.timeline-mode-id;
                             has-selection: root.timeline-has-selection;
                             interpolation-id <=> root.timeline-interpolation-id;
                             handles-id <=> root.timeline-handles-id;
@@ -629,7 +708,6 @@ export component MainWindow inherits Window {
                             key-transform => { root.timeline-key-transform(); }
                             key-deform => { root.timeline-key-deform(); }
                             reset-deform => { root.timeline-reset-deform(); }
-                            mode-picked(a) => { root.timeline-mode-picked(a); }
                             interpolation-picked(a) => { root.timeline-interpolation-picked(a); }
                             handles-picked(a) => { root.timeline-handles-picked(a); }
                             value-edited(a) => { root.timeline-value-edited(a); }
@@ -805,13 +883,32 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                pane-host := PaneHost {
+                PaneHost {
+                    z: self.layer;
                     width: 100%;
                     height: 100%;
                     cells: root.pane-cells;
                     status: root.pane-status;
                     picker-items: root.pane-picker-items;
                     event(e) => { root.pane-event(e); }
+                    menu-closed => { main-focus.focus(); }
+                    options-width(view) => { root.options-width(view) }
+                    options(view) => { root.pane-options(view) }
+                    option-chosen(view, i) => { root.choose-option(view, i); }
+                }
+
+                PaneOverlay {
+                    z: self.layer;
+                    width: 100%;
+                    height: 100%;
+                    cells: root.pane-cells;
+                    status: root.pane-status;
+                    picker-items: root.pane-picker-items;
+                    event(e) => { root.pane-event(e); }
+                    menu-closed => { main-focus.focus(); }
+                    options-width(view) => { root.options-width(view) }
+                    options(view) => { root.pane-options(view) }
+                    option-chosen(view, i) => { root.choose-option(view, i); }
                 }
             }
 

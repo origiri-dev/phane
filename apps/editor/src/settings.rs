@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use orie_editor_shell::theme::Appearance;
-use orie_editor_shell::{AppSettings, LookOption, MainWindow, SettingsColor, SettingsSearch, Shortcuts};
+use orie_editor_shell::{AppSettings, LookFamily, LookOption, MainWindow, SettingsColor, SettingsSearch, Shortcuts};
 use orie_shell_state::Settings;
-use origiri_settings::{ACCENT_SWATCHES, look_previews};
+use origiri_settings::{ACCENT_SWATCHES, look_families};
 use origiri_theme::palette::RgbColor;
 use origiri_theme::{Environment, MaterialSupport, Platform};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
@@ -30,17 +30,11 @@ fn show(app: &MainWindow, appearance: &Appearance, settings: &Settings) {
         system: appearance.system(),
         materials: MaterialSupport::NONE,
     };
-    let looks = look_previews(theme, &env).into_iter().map(|look| LookOption {
-        id: look.id.into(),
-        name: look.name.into(),
-        background: color(look.background),
-        surface: color(look.surface),
-        text: color(look.text),
-        accent: color(look.accent),
-    });
-    ui.set_looks(ModelRc::new(VecModel::from_iter(looks)));
+    ui.set_system_has_colors(env.has_own_colors());
     ui.set_look(theme.look.as_str().into());
-    ui.set_mode(theme.mode.as_str().into());
+    ui.set_look_fixed(theme.fixed.as_str().into());
+    ui.set_look_light(theme.light.as_str().into());
+    ui.set_look_dark(theme.dark.as_str().into());
     ui.set_accent(theme.accent.as_str().into());
     if let Some(accent) = RgbColor::from_hex(&theme.accent_color) {
         ui.set_accent_color(color(accent));
@@ -60,7 +54,9 @@ fn read(app: &MainWindow) -> Settings {
     let mut settings = Settings::default();
     let theme = &mut settings.theme;
     theme.look = ui.get_look().into();
-    theme.mode = ui.get_mode().into();
+    theme.fixed = ui.get_look_fixed().into();
+    theme.light = ui.get_look_light().into();
+    theme.dark = ui.get_look_dark().into();
     theme.accent = ui.get_accent().into();
     theme.accent_color = hex(ui.get_accent_color());
     theme.corner_radius = ui.get_corner_radius().into();
@@ -90,6 +86,23 @@ pub fn attach(
     let ui = app.global::<AppSettings>();
     let swatches: Vec<Color> = ACCENT_SWATCHES.into_iter().map(color).collect();
     ui.set_accent_swatches(ModelRc::new(VecModel::from(swatches)));
+    let families = look_families().into_iter().map(|family| {
+        let looks = family.looks.into_iter().map(|look| LookOption {
+            id: look.id.into(),
+            name: look.name.into(),
+            background: color(look.background),
+            surface: color(look.surface),
+            text: color(look.text),
+            accent: color(look.accent),
+            on_accent: color(look.on_accent),
+        });
+        LookFamily {
+            name: family.name.into(),
+            first: family.first as i32,
+            looks: ModelRc::new(VecModel::from_iter(looks)),
+        }
+    });
+    ui.set_look_families(ModelRc::new(VecModel::from_iter(families)));
     show(app, appearance, &settings.borrow());
 
     let weak = app.as_weak();
@@ -104,8 +117,6 @@ pub fn attach(
         }
         if settings.borrow().theme != new.theme {
             appearance.set_settings(new.theme.to_settings());
-            // The pictures of the looks follow the mode.
-            show(&app, &appearance, &new);
         }
         apply(&new);
         if let Some(path) = &path
@@ -139,20 +150,25 @@ pub fn leave(app: &MainWindow) {
 
 #[cfg(test)]
 mod tests {
-    use orie_shell_state::{SETTINGS_VIEW, default_panes};
+    use orie_shell_state::{SETTINGS_SIZE, SETTINGS_VIEW, default_panes};
     use origiri_workspace::Workspace;
-    use origiri_theme::{Accent, Look, Mode};
+    use origiri_theme::palette::presets::{SchemeVariant, origiri};
+    use origiri_theme::{Accent, ColorScheme, Look};
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
     use slint::{LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel};
 
     use super::*;
 
-    struct Headless(Rc<MinimalSoftwareWindow>);
+    /// The main window, and the settings' own.
+    #[derive(Clone, Default)]
+    struct Headless(Rc<RefCell<Vec<Rc<MinimalSoftwareWindow>>>>);
 
     impl Platform for Headless {
         fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-            Ok(self.0.clone())
+            let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+            self.0.borrow_mut().push(window.clone());
+            Ok(window)
         }
     }
 
@@ -161,16 +177,17 @@ mod tests {
     /// Lets the window settle; `ORIE_TEST_PICTURES` names a directory to
     /// save what it shows in, as `<name>.ppm`.
     fn settle(window: &MinimalSoftwareWindow, name: &str) {
-        let mut pixels = vec![Rgb8Pixel::new(0, 0, 0); (SIZE.0 * SIZE.1) as usize];
+        let size = window.size();
+        let mut pixels = vec![Rgb8Pixel::new(0, 0, 0); (size.width * size.height) as usize];
         for _ in 0..3 {
             slint::platform::update_timers_and_animations();
             window.request_redraw();
             window.draw_if_needed(|renderer| {
-                renderer.render(&mut pixels, SIZE.0 as usize);
+                renderer.render(&mut pixels, size.width as usize);
             });
         }
         if let Ok(dir) = std::env::var("ORIE_TEST_PICTURES") {
-            let mut ppm = format!("P6\n{} {}\n255\n", SIZE.0, SIZE.1).into_bytes();
+            let mut ppm = format!("P6\n{} {}\n255\n", size.width, size.height).into_bytes();
             ppm.extend(pixels.iter().flat_map(|p| [p.r, p.g, p.b]));
             std::fs::write(format!("{dir}/{name}.ppm"), ppm).unwrap();
         }
@@ -186,14 +203,11 @@ mod tests {
 
     #[test]
     fn a_change_in_the_pane_shows_applies_and_is_stored() {
-        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
-        window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
-
+        let windows = Headless::default();
+        slint::platform::set_platform(Box::new(windows.clone())).unwrap();
         let app = MainWindow::new().unwrap();
-        let mut panes = default_panes();
-        panes.open_view(SETTINGS_VIEW);
-        let _workspace = Workspace::new(&app, panes, None, |_| ());
+        app.window().set_size(PhysicalSize::new(SIZE.0, SIZE.1));
+        let workspace = Workspace::new(&app, default_panes(), None, |_| ());
 
         let path = std::env::temp_dir().join(format!("orie-pane-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&path);
@@ -207,19 +221,28 @@ mod tests {
             attach(&app, &appearance, settings.clone(), Some(path.clone()), apply);
         }
         app.show().unwrap();
+        workspace.open_view(SETTINGS_VIEW, SETTINGS_SIZE);
+        let main = windows.0.borrow()[0].clone();
+        settle(&main, "main");
+        let window = windows.0.borrow()[1].clone();
         settle(&window, "settings");
 
-        // The first pictures: the system's look, then Origiri's. They are
-        // under the menu, the tool bar, the pane's header and the heading.
-        click(&window, 181.0 + 16.0 + 216.0 + 124.0 + 58.0, 28.0 + 36.0 + 80.0 + 40.0);
+        // The second choice of the theme, a fixed one, under the pane's header
+        // and the heading.
+        click(&window, 2.0 + 510.0, 34.0 + 62.0);
+        settle(&window, "fixed");
+        assert_eq!(settings.borrow().theme.look, "fixed");
+        assert_eq!(appearance.settings().look, Look::Fixed(origiri(ColorScheme::Dark).into()));
+        // The first picture under it.
+        click(&window, 2.0 + 260.0, 34.0 + 160.0);
         settle(&window, "origiri");
-        assert_eq!(settings.borrow().theme.look, "origiri");
-        assert_eq!(appearance.settings().look, Look::scheme("origiri"));
+        assert_eq!(settings.borrow().theme.fixed, "origiri/light");
         assert_eq!(Settings::load_from_file(&path), *settings.borrow());
 
         // What every other control reports.
         let ui = app.global::<AppSettings>();
-        ui.set_mode("light".into());
+        ui.set_look("light-dark".into());
+        ui.set_look_dark("catppuccin/mocha".into());
         ui.set_accent("custom".into());
         ui.set_accent_color(Color::from_rgb_u8(0x10, 0xb9, 0x81));
         ui.set_corner_radius("large".into());
@@ -227,7 +250,10 @@ mod tests {
         ui.invoke_changed_by_user();
         settle(&window, "light");
         let theme = appearance.settings();
-        assert_eq!(theme.mode, Mode::Light);
+        assert_eq!(theme.look, Look::LightDark {
+            light: origiri(ColorScheme::Light).into(),
+            dark: SchemeVariant::from_id("catppuccin/mocha").unwrap().into(),
+        });
         assert_eq!(theme.accent, Accent::Custom(RgbColor::new(0x10, 0xb9, 0x81)));
         assert_eq!(applied.borrow().last(), Some(&40));
         assert_eq!(Settings::load_from_file(&path), *settings.borrow());
@@ -237,12 +263,26 @@ mod tests {
         ui.invoke_changed_by_user();
         assert_eq!(applied.borrow().len(), before);
 
+        // The second section. What is clicked stays while pages change, and
+        // keeps the keyboard for the Escape below.
+        click(&window, 2.0 + 90.0, 34.0 + 88.0);
+        assert_eq!(ui.get_section(), "editing");
+        settle(&window, "editing");
+
         app.global::<SettingsSearch>().set_text("undo".into());
         settle(&window, "search");
         app.global::<SettingsSearch>().set_text("nothing like it".into());
         settle(&window, "none");
         leave(&app);
         assert!(app.global::<SettingsSearch>().get_text().is_empty());
+        // Escape closes them, and nothing is left of them.
+        assert_eq!(workspace.windows().len(), 1);
+        window.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let text = slint::SharedString::from(slint::platform::Key::Escape);
+        window.window().dispatch_event(WindowEvent::KeyPressed { text });
+        settle(&main, "closed");
+        assert!(workspace.windows().is_empty());
+        assert!(!workspace.panes().has_view(SETTINGS_VIEW));
         std::fs::remove_file(&path).unwrap();
     }
 }

@@ -19,7 +19,7 @@ use std::time::Instant;
 
 use glam::{Affine2, Vec2};
 use orie_editor_shell::{
-    AppSettings, HexColor, InputRow, MainWindow, MenuIcons, ShapeLook, ToggleItem, TreeNode, TreePlace, check_preview, main_menus, picker_menu_entries,
+    AppSettings, HexColor, InputRow, MainWindow, MenuIcons, ShapeLook, ToggleItem, TreeNode, TreePlace, check_menus, main_menus, picker_menu_entries,
 };
 use orie_format::{
     BlendMode, BlendSpace, Color, ConditionOp, FillRule, FollowWhen, HitShape, LayerBlend,
@@ -28,8 +28,8 @@ use orie_format::{
 use laminis_render::{PixelFormat, Precision, Samples};
 use laminis_render_wgpu::Renderer;
 use orie_runtime::{Character, File, InputKind};
-use orie_shell_state::{AppPaths, Keymap, OrieAction, SETTINGS_VIEW, Settings, default_panes};
-use origiri_panes::workspace::{PaneEvent, Panes};
+use orie_shell_state::{AppPaths, Keymap, OrieAction, SETTINGS_SIZE, SETTINGS_VIEW, Settings, default_panes};
+use origiri_panes::workspace::{PaneLock, Panes};
 use origiri_shortcuts::Modifiers;
 use origiri_viewport::ViewportBridge;
 use origiri_workspace::Workspace;
@@ -355,7 +355,7 @@ fn sync_ui(
     app.set_can_undo(session.can_undo());
     app.set_can_redo(session.can_redo());
     app.set_mode(mode_id(session.mode()).into());
-    check_preview(app);
+    check_menus(app);
     app.set_edit_tool(session.tool().id().into());
     let element = ELEMENTS.iter().find(|(e, _)| *e == session.element());
     app.set_reshape_element(element.map_or("point", |(_, id)| id).into());
@@ -862,11 +862,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let weak = app.as_weak();
         let had_settings = Cell::new(false);
         workspace.on_shown(move |panes| {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            check_menus(&app);
             let has_settings = panes.has_view(SETTINGS_VIEW);
-            if had_settings.replace(has_settings)
-                && !has_settings
-                && let Some(app) = weak.upgrade()
-            {
+            if had_settings.replace(has_settings) && !has_settings {
                 settings::leave(&app);
             }
         });
@@ -2205,7 +2206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if action == OrieAction::KeyboardShortcuts {
                         app.global::<AppSettings>().set_section("shortcuts".into());
                     }
-                    workspace.update(|panes| panes.open_view(SETTINGS_VIEW));
+                    workspace.open_view(SETTINGS_VIEW, SETTINGS_SIZE);
                 }
                 OrieAction::ToolSelect => {
                     app.invoke_select_edit_tool(EditTool::Select.id().into());
@@ -2228,6 +2229,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 OrieAction::TogglePreview => app.invoke_select_mode(if app.get_preview_mode() { "edit" } else { "preview" }.into()),
                 OrieAction::FitView => app.invoke_fit_view(),
                 OrieAction::ResetLayout => workspace.update(Panes::reset),
+                OrieAction::UnlockLayout => workspace.update(|panes| panes.set_lock(PaneLock::None)),
+                OrieAction::LockLayout => workspace.update(|panes| panes.set_lock(PaneLock::Layout)),
+                OrieAction::LockLayoutAndSizes => {
+                    workspace.update(|panes| panes.set_lock(PaneLock::LayoutAndSize));
+                }
                 OrieAction::KeyPose => app.invoke_timeline_key_transform(),
                 OrieAction::TogglePlay => app.invoke_timeline_toggle_play(),
             }
@@ -2239,19 +2245,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let run_action = run_action.clone();
         let (state, inputs, weak) = (state.clone(), preview_inputs.clone(), app.as_weak());
         app.on_shortcut_key(move |key, ctrl, shift, alt, meta| {
-            // Nothing of the character is in sight while the settings fill
-            // the window: no key may change it.
-            let visit = workspace.panes().visit();
-            if let Some(pane) = visit {
-                if key == SharedString::from(slint::platform::Key::Escape) {
-                    workspace.apply(PaneEvent::ClosePane { pane, group: None });
-                    return true;
-                }
-                let action = keymap.borrow().match_key(&key, Modifiers::new(ctrl, shift, alt, meta));
-                return action
-                    .filter(|a| matches!(a, OrieAction::Settings | OrieAction::KeyboardShortcuts))
-                    .is_some_and(|action| run_action(action));
-            }
             if key == SharedString::from(slint::platform::Key::Escape) {
                 let mut st = state.borrow_mut();
                 let before = st.session.revision();

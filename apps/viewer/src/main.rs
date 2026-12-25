@@ -26,8 +26,7 @@ origiri_appearance::bind_tokens!(Theme = Tokens);
 /// The platform's own look, following the system's mode and accent.
 fn native_theme() -> origiri_theme::ThemeSettings {
     origiri_theme::ThemeSettings {
-        look: origiri_theme::Look::Native,
-        mode: origiri_theme::Mode::System,
+        look: origiri_theme::Look::System,
         accent: origiri_theme::Accent::System,
         ..origiri_theme::ThemeSettings::default()
     }

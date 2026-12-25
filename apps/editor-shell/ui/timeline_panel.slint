@@ -13,6 +13,15 @@ import {
 } from "@origiri/widgets.slint";
 import { KeyframeData, KeyframeView } from "@origiri-keyframes/keyframes.slint";
 
+// How the timeline shows the keys: in the pane's header.
+export component TimelineOptions inherits ToggleGroup {
+    icon-only: true;
+    items: [
+        { id: "sheet", label: "Sheet", icon: TablerIcons.keyframes, has-icon: true },
+        { id: "curves", label: "Curves", icon: TablerIcons.ease-in-out, has-icon: true },
+    ];
+}
+
 // Animations: which one is edited, its playback, and its key frames.
 export component TimelinePanel inherits Rectangle {
     // The setup pose first, then every animation.
@@ -30,8 +39,6 @@ export component TimelinePanel inherits Rectangle {
     in-out property <bool> deform-mode: false;
 
     in property <KeyframeData> keyframes;
-    // "sheet" or "curves"
-    in-out property <string> mode-id: "sheet";
     in property <bool> has-selection: false;
     // What the selected keys share, empty when they differ:
     // "hold", "linear" or "bezier", and "auto", "aligned" or "free".
@@ -53,7 +60,6 @@ export component TimelinePanel inherits Rectangle {
     callback key-deform();
     callback reset-deform();
 
-    callback mode-picked(string);
     callback interpolation-picked(string);
     callback handles-picked(string);
     callback value-edited(float);
@@ -170,12 +176,6 @@ export component TimelinePanel inherits Rectangle {
         }
 
         if root.animating: ToolBar {
-            ToggleGroup {
-                items: [{ id: "sheet", label: "Sheet" }, { id: "curves", label: "Curves" }];
-                selected-id <=> root.mode-id;
-                selected(id) => { root.mode-picked(id); }
-            }
-
             ActionIconButton {
                 icon: TablerIcons.arrows-maximize;
                 text: "Fit";

@@ -58,7 +58,7 @@ mod tests {
     fn settings_survive_a_file_and_a_broken_one_means_the_defaults() {
         let path = std::env::temp_dir().join(format!("orie-settings-{}.json", std::process::id()));
         let mut settings = Settings::default();
-        settings.theme.mode = "dark".into();
+        settings.theme.dark = "catppuccin/mocha".into();
         settings.canvas = [1024, 2048];
         settings.save_to_file(&path).unwrap();
         assert_eq!(Settings::load_from_file(&path), settings);

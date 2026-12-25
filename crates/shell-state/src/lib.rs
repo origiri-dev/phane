@@ -11,10 +11,27 @@ pub use settings::Settings;
 
 use origiri_panes::pane_tree::{PaneNode, SplitChild};
 use origiri_panes::registry::{ViewDef, ViewRegistry};
+use origiri_panes::toolbar::ToolbarDirection;
 use origiri_panes::workspace::Panes;
-use serde_json::json;
 
 pub fn create_orie_tree() -> PaneNode {
+    PaneNode::Split {
+        id: Some(8),
+        orientation: "vertical".into(),
+        children: vec![
+            SplitChild {
+                size: 0.0,
+                node: PaneNode::toolbar(9, "Tools", "tools"),
+            },
+            SplitChild {
+                size: 1.0,
+                node: create_columns(),
+            },
+        ],
+    }
+}
+
+fn create_columns() -> PaneNode {
     PaneNode::Split {
         id: Some(1),
         orientation: "horizontal".into(),
@@ -27,21 +44,11 @@ pub fn create_orie_tree() -> PaneNode {
                     children: vec![
                         SplitChild {
                             size: 0.60,
-                            node: PaneNode::Pane {
-                                id: 2,
-                                title: "Viewport".into(),
-                                view_type: "viewport".into(),
-                                props: json!({}),
-                            },
+                            node: PaneNode::pane(2, "Viewport", "viewport"),
                         },
                         SplitChild {
                             size: 0.40,
-                            node: PaneNode::Pane {
-                                id: 7,
-                                title: "Timeline".into(),
-                                view_type: "timeline".into(),
-                                props: json!({}),
-                            },
+                            node: PaneNode::pane(7, "Timeline", "timeline"),
                         },
                     ],
                 },
@@ -54,21 +61,11 @@ pub fn create_orie_tree() -> PaneNode {
                     children: vec![
                         SplitChild {
                             size: 0.40,
-                            node: PaneNode::Pane {
-                                id: 4,
-                                title: "Outliner".into(),
-                                view_type: "outliner".into(),
-                                props: json!({}),
-                            },
+                            node: PaneNode::pane(4, "Outliner", "outliner"),
                         },
                         SplitChild {
                             size: 0.60,
-                            node: PaneNode::Pane {
-                                id: 5,
-                                title: "Properties".into(),
-                                view_type: "properties".into(),
-                                props: json!({}),
-                            },
+                            node: PaneNode::pane(5, "Properties", "properties"),
                         },
                     ],
                 },
@@ -79,6 +76,8 @@ pub fn create_orie_tree() -> PaneNode {
 
 /// The view that shows the settings.
 pub const SETTINGS_VIEW: &str = "settings";
+/// The window it opens in.
+pub const SETTINGS_SIZE: (f32, f32) = (860.0, 680.0);
 
 /// The views a pane can show. The viewport is pinned; the panels can be
 /// switched and added as tabs.
@@ -89,6 +88,8 @@ pub fn orie_view_registry() -> ViewRegistry {
         ViewDef::new("properties", "Properties"),
         ViewDef::new("timeline", "Timeline"),
         ViewDef::new(SETTINGS_VIEW, "Settings"),
+        // Its labels are to be read along a row.
+        ViewDef::toolbar("tools", "Tools", ToolbarDirection::Row),
     ])
     .expect("Orie's view registry is valid")
 }

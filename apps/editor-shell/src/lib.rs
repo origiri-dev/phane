@@ -8,7 +8,7 @@ use origiri_panes::registry::ViewRegistry;
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
-origiri_workspace::pane_window!(MainWindow);
+origiri_workspace::pane_window!(MainWindow, |window, view| window.global::<MenuIcons>().invoke_view(view.into()));
 
 /// The views a pane's picker offers (switch to, or add as a tab).
 pub fn picker_menu_entries(registry: &ViewRegistry, icons: &MenuIcons) -> Vec<MenuEntry> {
@@ -30,7 +30,7 @@ pub fn picker_menu_entries(registry: &ViewRegistry, icons: &MenuIcons) -> Vec<Me
 
 /// The menu bar: every action under its category, with the first binding
 /// it currently has as its shortcut badge. An entry's id is the action id.
-/// Whether the preview is on is told by `check_preview`.
+/// Which of them are checked is told by `check_menus`.
 pub fn main_menus(keymap: &Keymap, icons: &MenuIcons) -> Vec<MenuBarMenu> {
     let mut menus: Vec<(&'static str, Vec<MenuEntry>)> = Vec::new();
     for action in OrieAction::ALL {
@@ -41,7 +41,13 @@ pub fn main_menus(keymap: &Keymap, icons: &MenuIcons) -> Vec<MenuBarMenu> {
             id: action.id().into(),
             label: action.label().into(),
             enabled: true,
-            kind: if action == OrieAction::TogglePreview { MenuItemKind::Toggle } else { MenuItemKind::Action },
+            kind: match action {
+                OrieAction::TogglePreview => MenuItemKind::Toggle,
+                OrieAction::UnlockLayout | OrieAction::LockLayout | OrieAction::LockLayoutAndSizes => {
+                    MenuItemKind::Radio
+                }
+                _ => MenuItemKind::Action,
+            },
             shortcut: ModelRc::new(VecModel::from(
                 keymap
                     .binding_tokens(action)
@@ -67,13 +73,21 @@ pub fn main_menus(keymap: &Keymap, icons: &MenuIcons) -> Vec<MenuBarMenu> {
         .collect()
 }
 
-/// Checks the menu bar's preview entry while the editor shows the preview.
-pub fn check_preview(app: &MainWindow) {
-    let on = app.get_preview_mode();
+/// Checks the entries of the menu bar that tell a state: the preview, and what
+/// of the panes' layout is locked.
+pub fn check_menus(app: &MainWindow) {
+    let panes = app.get_pane_status();
     for menu in app.get_main_menus().iter() {
         for (row, entry) in menu.items.iter().enumerate() {
-            if entry.id == OrieAction::TogglePreview.id() && entry.checked != on {
-                menu.items.set_row_data(row, MenuEntry { checked: on, ..entry });
+            let checked = match OrieAction::from_id(&entry.id) {
+                Some(OrieAction::TogglePreview) => app.get_preview_mode(),
+                Some(OrieAction::UnlockLayout) => !panes.layout_locked,
+                Some(OrieAction::LockLayout) => panes.layout_locked && !panes.size_locked,
+                Some(OrieAction::LockLayoutAndSizes) => panes.size_locked,
+                _ => continue,
+            };
+            if entry.checked != checked {
+                menu.items.set_row_data(row, MenuEntry { checked, ..entry });
             }
         }
     }
@@ -106,9 +120,9 @@ mod tests {
             let menus = app.get_main_menus();
             menus.iter().flat_map(|m| m.items.iter().collect::<Vec<_>>()).filter(|e| e.checked).map(|e| e.label.to_string()).collect::<Vec<_>>()
         };
-        for (mode, expected) in [("edit", vec![]), ("preview", vec!["Preview"]), ("edit", vec![])] {
+        for (mode, expected) in [("edit", vec!["Unlocked"]), ("preview", vec!["Preview", "Unlocked"]), ("edit", vec!["Unlocked"])] {
             app.set_mode(mode.into());
-            check_preview(&app);
+            check_menus(&app);
             assert_eq!(checked(), expected, "{mode}");
         }
     }

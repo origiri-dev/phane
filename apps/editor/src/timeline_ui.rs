@@ -331,15 +331,15 @@ mod tests {
         let keys = app.get_timeline_keyframes().keys;
         let before = keys.iter().filter(|k| k.color == 2).nth(1).unwrap();
         assert!(before.x > 100.0, "the lanes have a size: {before:?}");
-        // The lanes start right of the headers, under the window's menu and
-        // tool bar and the panel's two bars and ruler.
+        // The lanes start right of the headers, under the window's menu and the
+        // panel's two bars and ruler.
         let pane = app
             .get_pane_cells()
             .iter()
             .find(|c| c.kind == "content" && c.view_type == "timeline")
             .unwrap();
         let left = pane.x + 180.0;
-        let y = 28.0 + 36.0 + pane.y + 2.0 * 36.0 + 28.0 + before.y;
+        let y = 28.0 + pane.y + 2.0 * 36.0 + 28.0 + before.y;
 
         let revision = state.borrow().session.revision();
         let played = state.borrow().runtime.as_ref().unwrap().file.clone();
@@ -373,6 +373,28 @@ mod tests {
             (after.x - before.x - 90.0).abs() < 12.0,
             "{before:?} -> {after:?}"
         );
+
+        // The curves, at the right end of the pane's header.
+        let header = app
+            .get_pane_cells()
+            .iter()
+            .find(|c| c.kind == "header" && c.view_type == "timeline")
+            .unwrap();
+        let position = LogicalPosition::new(
+            header.x + header.width - 18.0,
+            28.0 + header.y + header.height / 2.0,
+        );
+        assert_eq!(app.get_timeline_mode_id(), "sheet");
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            window.window().dispatch_event(event);
+        }
+        settle(&window);
+        assert_eq!(app.get_timeline_mode_id(), "curves");
+        assert_eq!(state.borrow().session.keyframes().mode(), Mode::Curves);
 
         let mut state = state.borrow_mut();
         assert!(state.timeline_active);
