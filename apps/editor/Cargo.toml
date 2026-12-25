@@ -23,11 +23,13 @@ mimalloc = { workspace = true }
 origiri-appearance = { workspace = true }
 origiri-keyboard = { workspace = true }
 origiri-keyframes = { workspace = true }
+origiri-panes = { workspace = true }
 origiri-settings = { workspace = true }
 origiri-shortcuts = { workspace = true }
 origiri-theme = { workspace = true }
 origiri-timeline = { workspace = true }
 origiri-viewport = { workspace = true }
+origiri-workspace = { workspace = true }
 rfd = { workspace = true }
 slint = { workspace = true }
 wgpu = { workspace = true }

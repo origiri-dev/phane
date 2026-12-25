@@ -11,7 +11,7 @@ Text#2 Text (8, 43.5) 42x21 role=Text label="Name"
 HorizontalLayout#1 HorizontalLayout (172, 40) 140x28 layout=HorizontalLayout
 TextField#1 TextField (172, 40) 140x28
 #2  (172, 40) 140x28
-TextField::touch TouchArea (172, 40) 140x28
+TextField::touch PressArea (172, 40) 140x28
 HorizontalLayout#2 HorizontalLayout (172, 40) 140x28 layout=HorizontalLayout
 TextField::entry TextEntry (180, 40) 124x28
 #3  (180, 40) 0x0

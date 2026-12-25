@@ -94,6 +94,7 @@ export component TimelinePanel inherits Rectangle {
             if root.animating: ActionIconButton {
                 icon: root.playing ? TablerIcons.player-pause : TablerIcons.player-play;
                 text: root.playing ? "Pause" : "Play";
+                on-press: true;
                 clicked => { root.toggle-play(); }
             }
 

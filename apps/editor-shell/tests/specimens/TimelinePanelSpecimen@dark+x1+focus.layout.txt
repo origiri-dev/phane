@@ -108,12 +108,12 @@ ToggleGroup::item-btn Wash (10, 42) 57x24 role=RadioButton label="Sheet"
 #17  (10, 42) 57x24
 HorizontalLayout#7 HorizontalLayout (10, 42) 57x24 layout=HorizontalLayout
 Text#5 Text (18, 42) 41x24 role=Text label="Sheet"
-ToggleGroup::item-touch TouchArea (10, 42) 57x24
+ToggleGroup::item-touch PressArea (10, 42) 57x24
 ToggleGroup::item-btn Wash (67, 42) 64x24 role=RadioButton label="Curves"
 #18  (67, 42) 64x24
 HorizontalLayout#8 HorizontalLayout (67, 42) 64x24 layout=HorizontalLayout
 Text#6 Text (75, 42) 48x24 role=Text label="Curves"
-ToggleGroup::item-touch TouchArea (67, 42) 64x24
+ToggleGroup::item-touch PressArea (67, 42) 64x24
 #19  (8, 40) 0x0
 ActionIconButton#3 ActionIconButton (137, 40) 28x28 role=Button label="Fit"
 ActionIconButton::frame PressableWash (137, 40) 28x28
@@ -132,17 +132,17 @@ ToggleGroup::item-btn Wash (176, 42) 50x24 role=RadioButton label="Hold"
 #22  (176, 42) 50x24
 HorizontalLayout#9 HorizontalLayout (176, 42) 50x24 layout=HorizontalLayout
 Text#7 Text (184, 42) 34x24 role=Text label="Hold"
-ToggleGroup::item-touch TouchArea (176, 42) 50x24
+ToggleGroup::item-touch PressArea (176, 42) 50x24
 ToggleGroup::item-btn Wash (226, 42) 60x24 role=RadioButton label="Linear"
 #23  (226, 42) 60x24
 HorizontalLayout#10 HorizontalLayout (226, 42) 60x24 layout=HorizontalLayout
 Text#8 Text (234, 42) 44x24 role=Text label="Linear"
-ToggleGroup::item-touch TouchArea (226, 42) 60x24
+ToggleGroup::item-touch PressArea (226, 42) 60x24
 ToggleGroup::item-btn Wash (286, 42) 57x24 role=RadioButton label="Curve"
 #24  (286, 42) 57x24
 HorizontalLayout#11 HorizontalLayout (286, 42) 57x24 layout=HorizontalLayout
 Text#9 Text (294, 42) 41x24 role=Text label="Curve"
-ToggleGroup::item-touch TouchArea (286, 42) 57x24
+ToggleGroup::item-touch PressArea (286, 42) 57x24
 #25  (174, 40) 0x0
 ToggleGroup#3 ToggleGroup (349, 40) 169x28 role=RadioGroup
 NavigableFrame::nav Navigable (349, 40) 169x28
@@ -152,17 +152,17 @@ ToggleGroup::item-btn Wash (351, 42) 49x24 role=RadioButton label="Auto"
 #26  (351, 42) 49x24
 HorizontalLayout#12 HorizontalLayout (351, 42) 49x24 layout=HorizontalLayout
 Text#10 Text (359, 42) 33x24 role=Text label="Auto"
-ToggleGroup::item-touch TouchArea (351, 42) 49x24
+ToggleGroup::item-touch PressArea (351, 42) 49x24
 ToggleGroup::item-btn Wash (400, 42) 69x24 role=RadioButton label="Aligned"
 #27  (400, 42) 69x24
 HorizontalLayout#13 HorizontalLayout (400, 42) 69x24 layout=HorizontalLayout
 Text#11 Text (408, 42) 53x24 role=Text label="Aligned"
-ToggleGroup::item-touch TouchArea (400, 42) 69x24
+ToggleGroup::item-touch PressArea (400, 42) 69x24
 ToggleGroup::item-btn Wash (469, 42) 47x24 role=RadioButton label="Free"
 #28  (469, 42) 47x24
 HorizontalLayout#14 HorizontalLayout (469, 42) 47x24 layout=HorizontalLayout
 Text#12 Text (477, 42) 31x24 role=Text label="Free"
-ToggleGroup::item-touch TouchArea (469, 42) 47x24
+ToggleGroup::item-touch PressArea (469, 42) 47x24
 #29  (349, 40) 0x0
 NumberInput#3 NumberInput (522, 40) 112x28 role=Spinbox label="Key Value"
 Rectangle#6 Rectangle (523, 41) 110x26
@@ -221,7 +221,7 @@ Text#16 Text (24, 100) 152x24 role=Text label="All keys"
 TrackHeader#2 TrackHeader (0, 124) 180x24 role=ListItem label="Body"
 Rectangle#13 Rectangle (0, 124) 180x24
 TrackHeader::header-touch TouchArea (0, 124) 180x24
-TrackHeader::fold-touch TouchArea (0, 124) 24x24
+TrackHeader::fold-touch PressArea (0, 124) 24x24
 Icon#3 Icon (5, 129) 14x14 role=Image
 Text#17 Text (24, 124) 152x24 role=Text label="Body"
 TrackHeader#3 TrackHeader (0, 148) 180x24 role=ListItem label="Rotation (°)"

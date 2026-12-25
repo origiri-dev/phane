@@ -405,6 +405,8 @@ export component PropertiesPanel inherits Rectangle {
 
     // Sits on its pane's ground (`PaneGrounds`) and paints none of its own.
     Flickable {
+        // Its controls answer to the press at once; the wheel scrolls.
+        interactive: false;
         width: 100%;
         height: 100%;
         content-height: body.preferred-height;

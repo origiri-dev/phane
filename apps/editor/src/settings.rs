@@ -139,7 +139,8 @@ pub fn leave(app: &MainWindow) {
 
 #[cfg(test)]
 mod tests {
-    use orie_shell_state::PaneState;
+    use orie_shell_state::{SETTINGS_VIEW, default_panes};
+    use origiri_workspace::Workspace;
     use origiri_theme::{Accent, Look, Mode};
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
@@ -190,17 +191,9 @@ mod tests {
         window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
 
         let app = MainWindow::new().unwrap();
-        let mut panes = PaneState::new();
-        panes.open_settings();
-        let panes = Rc::new(RefCell::new(panes));
-        {
-            let (panes, weak) = (panes.clone(), app.as_weak());
-            app.on_relayout(move |w, h| {
-                panes.borrow_mut().resize_viewport(w, h);
-                orie_editor_shell::relayout_panes(&panes, &weak.unwrap());
-            });
-        }
-        orie_editor_shell::relayout_panes(&panes, &app);
+        let mut panes = default_panes();
+        panes.open_view(SETTINGS_VIEW);
+        let _workspace = Workspace::new(&app, panes, None, |_| ());
 
         let path = std::env::temp_dir().join(format!("orie-pane-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&path);

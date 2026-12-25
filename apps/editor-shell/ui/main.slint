@@ -8,8 +8,12 @@ import {
     MenuBarMenu,
     MenuEntry,
     PaneCell,
+    PaneDrop,
+    PaneEvent,
+    PaneEventKind,
     PaneGrounds,
     PaneHost,
+    PaneStatus,
     StatusBar,
     ToggleGroup,
     ToggleItem,
@@ -45,7 +49,7 @@ import {
     ShortcutKeyGroupItem,
 } from "@origiri-shortcuts/shortcuts_view.slint";
 
-export { AppSettings, LookOption, MenuIcons, PaneCell, SettingsColor, SettingsSearch, Shortcuts, ToggleItem, TreeNode, TreePlace, InputRow, HexColor, ShapeLook, Tokens, MenuBarMenu, MenuEntry }
+export { AppSettings, LookOption, MenuIcons, PaneCell, PaneDrop, PaneEvent, PaneEventKind, PaneStatus, SettingsColor, SettingsSearch, Shortcuts, ToggleItem, TreeNode, TreePlace, InputRow, HexColor, ShapeLook, Tokens, MenuBarMenu, MenuEntry }
 export {
     KeyframeCurve,
     KeyframeData,
@@ -66,11 +70,11 @@ export {
 
 export component MainWindow inherits Window {
     in property <string> window-title: "Orie Editor";
-    title: root.window-title;
+    title: root.detached ? root.pane-status.title : root.window-title;
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 720px;
-    min-height: 480px;
+    min-width: root.detached ? 240px : 720px;
+    min-height: root.detached ? 160px : 480px;
     background: Tokens.window-background;
 
     // Viewport image, mode & tool
@@ -270,22 +274,12 @@ export component MainWindow inherits Window {
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <[MenuEntry]> pane-picker-items: [];
     in-out property <[MenuBarMenu]> main-menus: [];
-    in-out property <int> maximized-leaf-id: -1;
+    in-out property <PaneStatus> pane-status: { maximized: -1 };
+    // A window a pane was moved to: it shows nothing but its panes.
+    property <bool> detached: root.pane-status.detached;
 
     // Pane Callbacks
-    callback relayout(length, length);
-    callback select-tab(int, int);
-    callback close-tab(int, int);
-    callback toggle-drawer(int);
-    callback convert-group(int);
-    callback toggle-maximize(int);
-    callback close-leaf(int, int);
-    callback detach-leaf(int, int);
-    callback resize-divider-start(int, int);
-    callback resize-divider(int, int, float, float);
-    callback resize-divider-end();
-    callback tab-drag-ended(int, int, length, length);
-    callback drag-hover(length, length);
+    callback pane-event(PaneEvent);
     callback viewport-resized(length, length);
 
     // Project / Toolbar Callbacks
@@ -387,7 +381,6 @@ export component MainWindow inherits Window {
     callback viewport-wheel-event(length, length, float);
     callback shortcut-key(string, bool, bool, bool, bool) -> bool;
     callback menu-triggered(string, string);
-    callback pane-picker-picked(string, int, string);
 
     forward-focus: main-focus;
 
@@ -405,7 +398,7 @@ export component MainWindow inherits Window {
             spacing: 0px;
 
             // Menu bar: every command, with its current shortcut.
-            HeaderBar {
+            if !root.detached: HeaderBar {
                 z: 100;
 
                 BarStart {
@@ -422,7 +415,7 @@ export component MainWindow inherits Window {
             }
 
             // Toolbar: history, mode and edit tools.
-            ToolBar {
+            if !root.detached: ToolBar {
                 Text {
                     text: "Orie";
                     font-size: Tokens.font-size-large;
@@ -495,10 +488,6 @@ export component MainWindow inherits Window {
             // Pane Host Work Area
             pane-area := Rectangle {
                 vertical-stretch: 1;
-
-                init => {
-                    root.relayout(self.width, self.height);
-                }
 
                 PaneGrounds {
                     width: 100%;
@@ -820,27 +809,13 @@ export component MainWindow inherits Window {
                     width: 100%;
                     height: 100%;
                     cells: root.pane-cells;
-                    maximized-leaf-id: root.maximized-leaf-id;
+                    status: root.pane-status;
                     picker-items: root.pane-picker-items;
-                    picker-picked(kind, target, entry) => { root.pane-picker-picked(kind, target, entry); }
-
-                    relayout(w, h) => { root.relayout(w, h); }
-                    select-tab(id, index) => { root.select-tab(id, index); }
-                    close-tab(id, child) => { root.close-tab(id, child); }
-                    toggle-drawer(id) => { root.toggle-drawer(id); }
-                    convert-group(id) => { root.convert-group(id); }
-                    toggle-maximize(id) => { root.toggle-maximize(id); }
-                    close-leaf(id, child) => { root.close-leaf(id, child); }
-                    detach-leaf(id, child) => { root.detach-leaf(id, child); }
-                    resize-divider-start(id, index) => { root.resize-divider-start(id, index); }
-                    resize-divider(id, index, extra, delta) => { root.resize-divider(id, index, extra, delta); }
-                    resize-divider-end() => { root.resize-divider-end(); }
-                    tab-drag-ended(group, child, x, y) => { root.tab-drag-ended(group, child, x, y); }
-                    drag-hover(x, y) => { root.drag-hover(x, y); }
+                    event(e) => { root.pane-event(e); }
                 }
             }
 
-            StatusBar {
+            if !root.detached: StatusBar {
                 status-text: root.status-text;
                 status-type: root.status-type;
                 center-text: root.status-center;

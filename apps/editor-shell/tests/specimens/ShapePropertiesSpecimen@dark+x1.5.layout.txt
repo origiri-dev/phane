@@ -11,7 +11,7 @@ Text#2 Text (8, 43.5) 42x21 role=Text label="Name"
 HorizontalLayout#1 HorizontalLayout (172, 40) 140x28 layout=HorizontalLayout
 TextField#1 TextField (172, 40) 140x28
 #2  (172, 40) 140x28
-TextField::touch TouchArea (172, 40) 140x28
+TextField::touch PressArea (172, 40) 140x28
 HorizontalLayout#2 HorizontalLayout (172, 40) 140x28 layout=HorizontalLayout
 TextField::entry TextEntry (180, 40) 124x28
 #3  (180, 40) 0x0
@@ -102,7 +102,7 @@ ColorSwatchRow#1 ColorSwatchRow (235, 343) 26x26 role=RadioGroup
 ColorSwatchRow::nav Navigable (235, 343) 26x26
 ColorSwatchRow::swatch-flow FlexboxLayout (235, 343) 26x26 layout=FlexboxLayout
 Rectangle#3 Rectangle (235, 343) 26x26 role=RadioButton label="Color 1"
-ColorSwatchRow::swatch-touch TouchArea (235, 343) 26x26
+ColorSwatchRow::swatch-touch PressArea (235, 343) 26x26
 #11  (235, 343) 0x0
 VerticalLayout#14 VerticalLayout (265, 343) 47x26 layout=VerticalLayout
 LabeledCheckBox#3 LabeledCheckBox (265, 344) 47x24 role=Checkbox label="On"

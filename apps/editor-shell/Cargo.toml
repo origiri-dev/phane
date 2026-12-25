@@ -18,6 +18,7 @@ origiri-panes = { workspace = true }
 origiri-settings = { workspace = true }
 origiri-shortcuts-view = { workspace = true }
 origiri-theme = { workspace = true }
+origiri-workspace = { workspace = true }
 slint = { workspace = true }
 
 [build-dependencies]

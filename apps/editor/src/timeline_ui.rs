@@ -308,15 +308,7 @@ mod tests {
         window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
 
         let app = MainWindow::new().unwrap();
-        let panes = Rc::new(RefCell::new(orie_shell_state::PaneState::new()));
-        {
-            let (panes, weak) = (panes.clone(), app.as_weak());
-            app.on_relayout(move |w, h| {
-                panes.borrow_mut().resize_viewport(w, h);
-                orie_editor_shell::relayout_panes(&panes, &weak.unwrap());
-            });
-        }
-        orie_editor_shell::relayout_panes(&panes, &app);
+        let _workspace = origiri_workspace::Workspace::new(&app, orie_shell_state::default_panes(), None, |_| ());
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/characters/face");
         let session = EditorSession::open(root.as_ref()).unwrap();
         let state = Rc::new(RefCell::new(EditorAppState::new(session)));
