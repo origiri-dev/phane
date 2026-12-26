@@ -1,0 +1,2 @@
+# Read by the app as they are, and jj does not run the Git LFS filters.
+*.png !filter !diff !merge -text
